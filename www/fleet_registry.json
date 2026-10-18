@@ -8,11 +8,11 @@
         ],
         "150": [
             {
-                "range": "FA1500001 - FA1500081",
+                "range": "1500001 - A1500226",
                 "file": "cessna_150_master_index.json"
             },
             {
-                "range": "1500001 - A1500226",
+                "range": "FA1500001 - FA1500081",
                 "file": "cessna_150_master_index.json"
             },
             {
@@ -276,10 +276,6 @@
                 "file": "beechcraft_king-air-90_master_index.json"
             },
             {
-                "range": "LU-502 - LJ-1062",
-                "file": "beechcraft_king-air-90_master_index.json"
-            },
-            {
                 "range": "LW-1AND - AFTER",
                 "file": "beechcraft_king-air-90_master_index.json"
             },
@@ -288,25 +284,25 @@
                 "file": "beechcraft_king-air-90_master_index.json"
             },
             {
+                "range": "LU-76 - LJ-114",
+                "file": "beechcraft_king-air-90_master_index.json"
+            },
+            {
                 "range": "EXCEPT - LJ-76",
+                "file": "beechcraft_king-air-90_master_index.json"
+            },
+            {
+                "range": "LU-502 - LJ-1062",
                 "file": "beechcraft_king-air-90_master_index.json"
             },
             {
                 "range": "LU-318 - LJ-501",
                 "file": "beechcraft_king-air-90_master_index.json"
-            },
-            {
-                "range": "LU-76 - LJ-114",
-                "file": "beechcraft_king-air-90_master_index.json"
             }
         ],
         "SUPER-KING-AIR-200": [
             {
-                "range": "BL-37 - AND AFTER",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-895 - BB-912",
+                "range": "BB-735 - BB-792",
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
@@ -314,7 +310,47 @@
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
+                "range": "BB-992 - AND AFTER",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-895 - BB-912",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-892 - BB-893",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BT-1 - BT-22",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-829 - BB-854",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BL-1 - BL-36",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BT-23 - BT-27",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-871 - BB-873",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
                 "range": "BT-29 - AND AFTER",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-734 - BB-793",
+                "file": "beechcraft_super-king-air-200_master_index.json"
+            },
+            {
+                "range": "BB-894 - BB-896",
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
@@ -326,23 +362,7 @@
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
-                "range": "BL-1 - BL-36",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-734 - BB-793",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BT-1 - BT-22",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-794 - BB-828",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-829 - BB-854",
+                "range": "BL-37 - AND AFTER",
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
@@ -350,27 +370,7 @@
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
-                "range": "BB-892 - BB-893",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BT-23 - BT-27",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-992 - AND AFTER",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-871 - BB-873",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-894 - BB-896",
-                "file": "beechcraft_super-king-air-200_master_index.json"
-            },
-            {
-                "range": "BB-735 - BB-792",
+                "range": "BB-794 - BB-828",
                 "file": "beechcraft_super-king-air-200_master_index.json"
             },
             {
@@ -406,6 +406,13 @@
                 "file": "sabreliner_65_master_index.json"
             }
         ]
-  
+    },
+    "AERONCA": {
+        "7A-CHAMPION": [
+            {
+                "range": "ALL",
+                "file": "aeronca_7a-champion_master_index.json"
+            }
+        ]
     }
 }

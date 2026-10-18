@@ -615,8 +615,9 @@ document.getElementById('calcMetalBtn').addEventListener('click', () => {
     
     if (tTotal === 0) return;
     
-    let dashDia = Math.ceil(tMax * 3 * 32); 
-    if (dashDia < 3) dashDia = 3; 
+    let dashDia = Math.ceil((tMax * 3 * 32) - 0.05);
+    if (dashDia < 3) dashDia = 3;
+    if (dashDia === 7) dashDia = 8;
     
     let d = dashDia / 32;
     let pilotDrill = "--", finalDrill = "--", cleco = "--";
