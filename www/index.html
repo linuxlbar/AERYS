@@ -1044,6 +1044,73 @@
           </div>
         </div>
       </div>
+
+      <div style="background-color: var(--card-bg); padding: 1.5rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-top: 1.5rem;">
+        <h3 style="font-size: 1.1rem; margin-bottom: 5px; color: var(--primary-color);">360° Digital Protractor (Mag Timing)</h3>
+        <p class="subtitle" style="margin-bottom: 15px; font-size: 0.85rem; color: var(--text-muted);">Gravity-referenced inclinometer. Keep phone vertical against prop blade or hub.</p>
+
+        <!-- Visual 360° Dial -->
+        <div class="prot-dial-wrap">
+          <svg id="protSvg" viewBox="0 0 240 240" width="220" height="220" aria-label="360 Degree Protractor Dial">
+            <circle cx="120" cy="120" r="102" fill="none" stroke="var(--border-color)" stroke-width="2" />
+            <g id="protTicks"></g>
+            <!-- Target Firing Marker -->
+            <g id="protTargetGroup" style="display: none;" transform="rotate(0 120 120)">
+              <polygon points="120,14 114,4 126,4" fill="#22c55e" />
+              <line x1="120" y1="18" x2="120" y2="38" stroke="#22c55e" stroke-width="3" stroke-linecap="round" />
+            </g>
+            <!-- Live Rotating Needle -->
+            <g id="protNeedle" transform="rotate(0 120 120)">
+              <line x1="120" y1="120" x2="120" y2="26" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round" />
+              <circle cx="120" cy="120" r="7" fill="var(--primary-color)" />
+              <circle cx="120" cy="120" r="3" fill="#ffffff" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- Off-Plane Tilt Warning -->
+        <div id="protTiltWarn" class="prot-tilt-warn" style="display: none;">
+          ⚠️ Keep phone vertical (<span id="protTiltDeg">0</span>° off-plane)
+        </div>
+
+        <!-- Live Readout (Separate from .result-display to avoid 60Hz localStorage writes) -->
+        <div id="protReadoutBox" class="prot-readout-box">
+          <div style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.85;">
+            <span id="protModeBadge">Sensor Off</span>
+          </div>
+          <div id="protDegOut" style="font-size: 2.6rem; font-weight: 800; font-family: monospace; line-height: 1.1; margin: 4px 0;">0.0°</div>
+          <div style="font-size: 0.9rem; opacity: 0.9;">
+            Relative (±180°): <strong id="protSignedOut">0.0°</strong>
+          </div>
+        </div>
+
+        <!-- Primary Sensor Control -->
+        <button id="protToggleBtn" class="action-btn" style="margin-top: 12px;">Start Protractor</button>
+
+        <!-- Zero / Hold Controls -->
+        <div style="display: flex; gap: 8px; margin-top: 8px;">
+          <button id="protZeroBtn" class="action-btn" style="background-color: var(--accent-color); margin-top: 0; padding: 0.8rem 0.5rem; font-size: 0.9rem;">Zero (TDC)</button>
+          <button id="protResetZeroBtn" class="action-btn" style="background-color: var(--text-muted); margin-top: 0; padding: 0.8rem 0.5rem; font-size: 0.9rem;">Reset 0°</button>
+          <button id="protHoldBtn" class="action-btn" style="background-color: #f59e0b; margin-top: 0; padding: 0.8rem 0.5rem; font-size: 0.9rem;">Hold</button>
+        </div>
+
+        <!-- Timing Configuration -->
+        <div style="display: flex; gap: 10px; margin-top: 15px;">
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Direction (+)</label>
+            <select id="protDirSelect" data-hint="Match the direction you rotate the prop from TDC to the firing point (e.g., CW when standing in front of a standard engine turning backwards to BTC).">
+              <option value="cw" selected>Clockwise (+)</option>
+              <option value="ccw">Counter-CW (+)</option>
+            </select>
+          </div>
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Target Angle (°)</label>
+            <input type="number" inputmode="decimal" id="protTargetInput" placeholder="e.g., 25" step="0.5" min="0" max="360"
+                   data-hint="Optional: Enter engine timing spec (e.g., 25 for 25° BTC). Readout turns green and vibrates within ±0.5°.">
+          </div>
+        </div>
+      </div>
+
     </section>
 
    <section class="calc-card" id="module-ref" style="display: none;">

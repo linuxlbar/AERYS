@@ -1010,3 +1010,50 @@ body.glove-mode .calc-btn {
         font-size: 1.05rem !important;
     }
 }
+
+/* =========================================================================
+   360° DIGITAL PROTRACTOR (MAG TIMING)
+   ========================================================================= */
+.prot-dial-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 10px 0 15px 0;
+}
+
+.prot-readout-box {
+  background-color: var(--bg-color);
+  color: var(--text-main);
+  border: 2px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  text-align: center;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.prot-readout-box.prot-target-hit {
+  background-color: var(--success-bg) !important;
+  color: var(--success-text) !important;
+  border-color: #22c55e !important;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.35);
+}
+
+.prot-readout-box.prot-held {
+  border-color: #f59e0b !important;
+}
+
+.prot-tilt-warn {
+  background-color: rgba(245, 158, 11, 0.15);
+  border: 1px solid #f59e0b;
+  color: #b45309;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+}
+
+[data-theme="dark"] .prot-tilt-warn {
+  color: #fbbf24;
+}

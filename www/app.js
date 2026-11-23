@@ -3084,6 +3084,259 @@ if (cfrSearchInput) {
 // Boot the database when the script loads
 initCfrDatabase();
 
+// =========================================================================
+// 21. 360° DIGITAL PROTRACTOR (MAG TIMING ENGINE)
+// =========================================================================
+(function initDigitalProtractor() {
+    const ticksGroup = document.getElementById('protTicks');
+    const needleGroup = document.getElementById('protNeedle');
+    const targetGroup = document.getElementById('protTargetGroup');
+    const readoutBox = document.getElementById('protReadoutBox');
+    const degOut = document.getElementById('protDegOut');
+    const signedOut = document.getElementById('protSignedOut');
+    const modeBadge = document.getElementById('protModeBadge');
+    const tiltWarn = document.getElementById('protTiltWarn');
+    const tiltDegSpan = document.getElementById('protTiltDeg');
+
+    const toggleBtn = document.getElementById('protToggleBtn');
+    const zeroBtn = document.getElementById('protZeroBtn');
+    const resetZeroBtn = document.getElementById('protResetZeroBtn');
+    const holdBtn = document.getElementById('protHoldBtn');
+    const dirSelect = document.getElementById('protDirSelect');
+    const targetInput = document.getElementById('protTargetInput');
+
+    if (!ticksGroup || !toggleBtn) return;
+
+    // 1. Build 360° SVG Dial Ticks (Every 5°)
+    const svgNS = 'http://www.w3.org/2000/svg';
+    for (let deg = 0; deg < 360; deg += 5) {
+        const isCardinal = deg % 90 === 0;
+        const isMajor = deg % 30 === 0;
+        const isMedium = deg % 15 === 0;
+
+        const innerR = isCardinal ? 82 : (isMajor ? 86 : (isMedium ? 90 : 94));
+        const outerR = 100;
+        const rad = (deg - 90) * (Math.PI / 180);
+
+        const line = document.createElementNS(svgNS, 'line');
+        line.setAttribute('x1', (120 + innerR * Math.cos(rad)).toFixed(2));
+        line.setAttribute('y1', (120 + innerR * Math.sin(rad)).toFixed(2));
+        line.setAttribute('x2', (120 + outerR * Math.cos(rad)).toFixed(2));
+        line.setAttribute('y2', (120 + outerR * Math.sin(rad)).toFixed(2));
+        line.setAttribute('stroke', isCardinal ? 'var(--primary-color)' : 'var(--text-muted)');
+        line.setAttribute('stroke-width', isCardinal ? '2.5' : (isMajor ? '1.8' : '1'));
+        ticksGroup.appendChild(line);
+
+        if (isCardinal) {
+            const labelR = 68;
+            const txt = document.createElementNS(svgNS, 'text');
+            txt.setAttribute('x', (120 + labelR * Math.cos(rad)).toFixed(2));
+            txt.setAttribute('y', (120 + labelR * Math.sin(rad) + 4).toFixed(2));
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('font-size', '12');
+            txt.setAttribute('font-weight', '700');
+            txt.setAttribute('fill', 'var(--text-main)');
+            txt.textContent = `${deg}°`;
+            ticksGroup.appendChild(txt);
+        }
+    }
+
+    // 2. Protractor State
+    let isRunning = false;
+    let isHeld = false;
+    let isZeroed = false;
+    let zeroOffset = 0;
+    let lastRawDeg = 0;
+    let hasSample = false;
+    let smoothX = 0, smoothY = 0, smoothZ = 0;
+    let wasInTarget = false;
+    let wakeLock = null;
+    const SMOOTH_ALPHA = 0.15; // Low-pass filter factor (lower = steadier, higher = faster)
+
+    function updateTargetMarker() {
+        const tgt = parseFloat(targetInput.value);
+        if (!isNaN(tgt) && tgt >= 0 && tgt <= 360) {
+            const visualAngle = dirSelect.value === 'ccw' ? (360 - tgt) % 360 : tgt;
+            targetGroup.style.display = 'block';
+            targetGroup.setAttribute('transform', `rotate(${visualAngle} 120 120)`);
+        } else {
+            targetGroup.style.display = 'none';
+        }
+    }
+
+    function updateModeText() {
+        if (!isRunning) {
+            modeBadge.textContent = 'Sensor Off';
+            return;
+        }
+        const status = isHeld ? 'HELD • ' : '';
+        const ref = isZeroed ? 'Zeroed (TDC Ref)' : 'Absolute (Gravity)';
+        modeBadge.textContent = status + ref;
+    }
+
+    function handleMotion(e) {
+        if (!isRunning || isHeld) return;
+
+        const acc = e.accelerationIncludingGravity;
+        if (!acc || acc.x === null || acc.y === null) {
+            modeBadge.textContent = 'No Accelerometer Detected';
+            return;
+        }
+
+        // Initialize filter immediately on first reading so it doesn't drift from 0
+        if (!hasSample) {
+            smoothX = acc.x;
+            smoothY = acc.y;
+            smoothZ = acc.z || 0;
+            hasSample = true;
+        } else {
+            smoothX += SMOOTH_ALPHA * (acc.x - smoothX);
+            smoothY += SMOOTH_ALPHA * (acc.y - smoothY);
+            smoothZ += SMOOTH_ALPHA * ((acc.z || 0) - smoothZ);
+        }
+
+        // Check if phone is tilted too far out of the vertical plane
+        const totalG = Math.sqrt(smoothX * smoothX + smoothY * smoothY + smoothZ * smoothZ);
+        if (totalG > 1) {
+            const offPlaneDeg = Math.asin(Math.min(1, Math.abs(smoothZ) / totalG)) * (180 / Math.PI);
+            if (offPlaneDeg > 15) {
+                tiltWarn.style.display = 'block';
+                tiltDegSpan.textContent = offPlaneDeg.toFixed(0);
+            } else {
+                tiltWarn.style.display = 'none';
+            }
+        }
+
+        // Calculate continuous 0°–360° angle in the vertical plane (no gimbal lock)
+        let rawDeg = (Math.atan2(-smoothX, smoothY) * (180 / Math.PI) + 360) % 360;
+        lastRawDeg = rawDeg;
+
+        // Apply TDC zero offset and chosen rotation direction
+        let relDeg = (rawDeg - zeroOffset + 360) % 360;
+        if (dirSelect.value === 'ccw') {
+            relDeg = (360 - relDeg) % 360;
+        }
+
+        // Map to signed ±180° for quick BTC/ATC reference
+        let signed = relDeg > 180 ? relDeg - 360 : relDeg;
+        const signPrefix = signed > 0.05 ? '+' : '';
+
+        degOut.textContent = `${relDeg.toFixed(1)}°`;
+        signedOut.textContent = `${signPrefix}${signed.toFixed(1)}°`;
+
+        // Rotate SVG needle visually (CW = positive SVG rotation)
+        const needleAngle = dirSelect.value === 'ccw' ? (360 - relDeg) % 360 : relDeg;
+        needleGroup.setAttribute('transform', `rotate(${needleAngle.toFixed(2)} 120 120)`);
+
+        // Target Firing Angle Alert (±0.5° window)
+        const tgt = parseFloat(targetInput.value);
+        if (!isNaN(tgt) && tgt >= 0 && tgt <= 360) {
+            let diff = Math.abs(relDeg - tgt);
+            if (diff > 180) diff = 360 - diff;
+
+            if (diff <= 0.5) {
+                readoutBox.classList.add('prot-target-hit');
+                if (!wasInTarget) {
+                    if (typeof triggerHaptic === 'function') triggerHaptic('success');
+                    wasInTarget = true;
+                }
+            } else {
+                readoutBox.classList.remove('prot-target-hit');
+                wasInTarget = false;
+            }
+        } else {
+            readoutBox.classList.remove('prot-target-hit');
+            wasInTarget = false;
+        }
+    }
+
+    async function startProtractor() {
+        // iOS 13+ permission check (Android Capacitor passes right through)
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+            try {
+                const res = await DeviceMotionEvent.requestPermission();
+                if (res !== 'granted') {
+                    modeBadge.textContent = 'Motion Permission Denied';
+                    return;
+                }
+            } catch (err) {
+                console.error(err);
+                return;
+            }
+        }
+
+        isRunning = true;
+        isHeld = false;
+        hasSample = false;
+        wasInTarget = false;
+        readoutBox.classList.remove('prot-held');
+        holdBtn.textContent = 'Hold';
+        toggleBtn.textContent = 'Stop Protractor';
+        toggleBtn.style.backgroundColor = '#ef4444';
+        updateModeText();
+        updateTargetMarker();
+
+        window.addEventListener('devicemotion', handleMotion);
+
+        // Keep screen awake while turning the prop
+        if ('wakeLock' in navigator) {
+            try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+        }
+    }
+
+    function stopProtractor() {
+        isRunning = false;
+        isHeld = false;
+        window.removeEventListener('devicemotion', handleMotion);
+        toggleBtn.textContent = 'Start Protractor';
+        toggleBtn.style.backgroundColor = '';
+        holdBtn.textContent = 'Hold';
+        readoutBox.classList.remove('prot-target-hit', 'prot-held');
+        tiltWarn.style.display = 'none';
+        updateModeText();
+
+        if (wakeLock) {
+            wakeLock.release().catch(() => {});
+            wakeLock = null;
+        }
+    }
+
+    // 3. Button & Input Listeners
+    toggleBtn.addEventListener('click', () => {
+        if (isRunning) stopProtractor();
+        else startProtractor();
+    });
+
+    zeroBtn.addEventListener('click', () => {
+        if (!isRunning) return;
+        zeroOffset = lastRawDeg;
+        isZeroed = true;
+        wasInTarget = false;
+        updateModeText();
+        if (typeof triggerHaptic === 'function') triggerHaptic('success');
+    });
+
+    resetZeroBtn.addEventListener('click', () => {
+        zeroOffset = 0;
+        isZeroed = false;
+        wasInTarget = false;
+        updateModeText();
+    });
+
+    holdBtn.addEventListener('click', () => {
+        if (!isRunning) return;
+        isHeld = !isHeld;
+        holdBtn.textContent = isHeld ? 'Resume' : 'Hold';
+        readoutBox.classList.toggle('prot-held', isHeld);
+        updateModeText();
+    });
+
+    dirSelect.addEventListener('change', updateTargetMarker);
+    targetInput.addEventListener('input', updateTargetMarker);
+
+    updateTargetMarker();
+})();
+
 // --- BOOT & EVENT TRIGGERS ---
 
 // 1. Unpack the vault immediately when the app opens
