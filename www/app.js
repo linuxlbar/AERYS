@@ -82,32 +82,37 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-// --- 1.5 THEME TOGGLE (DARK MODE) ---
+// --- 1.5 THEME TOGGLE (AVIONICS HUD DARK / HANGAR BRIGHT LIGHT) ---
 const themeToggleBtn = document.getElementById('themeToggleBtn');
-const currentTheme = localStorage.getItem('theme') || 'light';
+const themeMeta = document.querySelector('meta[name="theme-color"]');
 
-// Initialize theme on load
-if (currentTheme === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    themeToggleBtn.textContent = '☀️';
+const SUN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
+const MOON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+
+function applyAerysTheme(mode) {
+    if (mode === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+        themeToggleBtn.innerHTML = MOON_SVG;
+        themeToggleBtn.title = 'Avionics HUD (Dark)';
+        if (themeMeta) themeMeta.setAttribute('content', '#0a1628');
+    } else {
+        document.documentElement.removeAttribute('data-theme');
+        themeToggleBtn.innerHTML = SUN_SVG;
+        themeToggleBtn.title = 'Hangar Bright (Light)';
+        if (themeMeta) themeMeta.setAttribute('content', '#070d17');
+    }
+    localStorage.setItem('aerysTheme', mode);
 }
 
-themeToggleBtn.addEventListener('click', () => {
-    let theme = document.documentElement.getAttribute('data-theme');
-    
-    // Add a quick spin animation to the icon when tapped
-    themeToggleBtn.style.transform = 'rotate(360deg)';
-    setTimeout(() => themeToggleBtn.style.transform = 'rotate(0deg)', 200);
+// Default to Avionics HUD Dark on boot
+applyAerysTheme(localStorage.getItem('aerysTheme') || 'dark');
 
-    if (theme === 'dark') {
-        document.documentElement.removeAttribute('data-theme');
-        localStorage.setItem('theme', 'light');
-        themeToggleBtn.textContent = '🌙';
-    } else {
-        document.documentElement.setAttribute('data-theme', 'dark');
-        localStorage.setItem('theme', 'dark');
-        themeToggleBtn.textContent = '☀️';
-    }
+themeToggleBtn.addEventListener('click', () => {
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    themeToggleBtn.style.transform = 'rotate(180deg)';
+    setTimeout(() => themeToggleBtn.style.transform = 'rotate(0deg)', 200);
+    applyAerysTheme(isLight ? 'dark' : 'light');
+    if (typeof triggerHaptic === 'function') triggerHaptic('light');
 });
 
 // =========================================================================
