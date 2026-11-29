@@ -707,6 +707,305 @@ document.getElementById('calcBendBtn').addEventListener('click', () => {
     }
 });
 
+// --- 3.5 SHEET METAL LIVE HUD BLUEPRINT ENGINE ---
+
+(function initSheetMetalBlueprints() {
+    const rivetSvg = document.getElementById('rivetBlueprintSvg');
+    const rivetBadge = document.getElementById('rivetSpecBadge');
+    const rivetStrip = document.getElementById('rivetMarksStrip');
+    const bendSvg = document.getElementById('bendBlueprintSvg');
+    const bendBadge = document.getElementById('bendSpecBadge');
+
+    if (!rivetSvg || !bendSvg) return;
+
+    function getActiveRivetDia() {
+        const diaText = document.getElementById('outDiaDash')?.textContent || '';
+        const match = diaText.match(/\((\d+\.\d+)"\)/);
+        return match ? parseFloat(match[1]) : NaN;
+    }
+
+    function setBadge(el, text, statusClass = '') {
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'hud-spec-badge' + (statusClass ? ` ${statusClass}` : '');
+    }
+
+    // --- A. RIVET ROW LAYOUT BLUEPRINT ---
+    function renderRivetBlueprint() {
+        const len = parseFloat(document.getElementById('rivetLen')?.value);
+        const ed = parseFloat(document.getElementById('rivetED')?.value);
+        const rawCount = parseInt(document.getElementById('rivetCount')?.value, 10);
+        const count = isNaN(rawCount) ? 6 : rawCount;
+
+        // Standby State
+        if (isNaN(len) || isNaN(ed) || len <= 0 || ed < 0 || count < 2) {
+            setBadge(rivetBadge, 'STANDBY');
+            rivetSvg.innerHTML = `
+                <rect x="24" y="42" width="312" height="58" rx="3" fill="rgba(56,189,248,0.06)" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="5 4"/>
+                <line x1="24" y1="71" x2="336" y2="71" stroke="var(--border-color)" stroke-width="1" stroke-dasharray="4 4"/>
+                <text x="180" y="75" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="11">AWAITING RIVET ROW INPUTS</text>
+            `;
+            rivetStrip.innerHTML = `<span class="hud-marks-empty">Enter length, ED, and count to plot layout marks from 0.000" datum.</span>`;
+            return;
+        }
+
+        const span = len - (2 * ed);
+        const pitch = span / (count - 1);
+
+        // Invalid Geometry Check (2 × ED meets or exceeds total length)
+        if (span <= 0) {
+            setBadge(rivetBadge, 'INVALID: 2×ED ≥ L', 'status-err');
+            rivetSvg.innerHTML = `
+                <rect x="24" y="42" width="312" height="58" rx="3" fill="rgba(239,68,68,0.10)" stroke="#ef4444" stroke-width="1.5"/>
+                <text x="180" y="68" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="11" font-weight="700">EDGE DISTANCE EXCEEDS SHEET LENGTH</text>
+                <text x="180" y="85" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="9.5">2 × ED (${(2 * ed).toFixed(3)}") must be less than L (${len.toFixed(3)}")</text>
+            `;
+            rivetStrip.innerHTML = `<span class="hud-marks-empty" style="color:#f87171;">Reduce Edge Distance or increase Total Length.</span>`;
+            return;
+        }
+
+        // AC 43.13-1B Pitch-to-Diameter Compliance Check
+        const d = getActiveRivetDia();
+        if (!isNaN(d) && d > 0) {
+            const pRatio = pitch / d;
+            if (pRatio < 3.0) {
+                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // BELOW 3D MIN`, 'status-err');
+            } else if (pRatio > 12.0) {
+                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // OVER 12D MAX`, 'status-warn');
+            } else {
+                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // AC 43.13 OK`, 'status-ok');
+            }
+        } else {
+            setBadge(rivetBadge, `P = ${pitch.toFixed(3)}"`, 'status-ok');
+        }
+
+        // Sheet Geometry Coordinates
+        const x0 = 24, x1 = 336, sheetW = x1 - x0;
+        const yTop = 44, sheetH = 56, yMid = yTop + sheetH / 2;
+
+        // Calculate proportional pixel positions (cap visual rivets at 16 to avoid clutter)
+        const condensed = count > 16;
+        const edPx = Math.max(18, Math.min(70, (ed / len) * sheetW));
+        const rStart = x0 + edPx;
+        const rEnd = x1 - edPx;
+        const spanPx = rEnd - rStart;
+        const rivetR = count > 10 ? 4 : 5.5;
+
+        let rivetsSvg = '';
+        let r2X = rEnd;
+
+        if (!condensed) {
+            for (let i = 0; i < count; i++) {
+                const cx = rStart + (spanPx * (i / (count - 1)));
+                if (i === 1) r2X = cx;
+                rivetsSvg += `
+                    <line x1="${cx.toFixed(1)}" y1="${yTop + 8}" x2="${cx.toFixed(1)}" y2="${yTop + sheetH - 8}" stroke="rgba(56,189,248,0.28)" stroke-width="0.9"/>
+                    <circle cx="${cx.toFixed(1)}" cy="${yMid}" r="${rivetR}" fill="var(--bg-surface)" stroke="var(--accent-color)" stroke-width="2"/>
+                    <circle cx="${cx.toFixed(1)}" cy="${yMid}" r="1.4" fill="var(--accent-color)"/>
+                    <text x="${cx.toFixed(1)}" y="${yTop + sheetH - 4}" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="8">R${i + 1}</text>
+                `;
+            }
+        } else {
+            // Draw first 4, break indicator, and last 3 rivets cleanly
+            const stepPx = spanPx / 8;
+            r2X = rStart + stepPx;
+            const sampleIndices = [0, 1, 2, 3, count - 3, count - 2, count - 1];
+            const sampleSlots = [0, 1, 2, 3, 6, 7, 8];
+            sampleIndices.forEach((rIdx, idx) => {
+                const cx = rStart + (sampleSlots[idx] * stepPx);
+                rivetsSvg += `
+                    <circle cx="${cx.toFixed(1)}" cy="${yMid}" r="4.2" fill="var(--bg-surface)" stroke="var(--accent-color)" stroke-width="2"/>
+                    <circle cx="${cx.toFixed(1)}" cy="${yMid}" r="1.2" fill="var(--accent-color)"/>
+                    <text x="${cx.toFixed(1)}" y="${yTop + sheetH - 4}" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="7.5">R${rIdx + 1}</text>
+                `;
+            });
+            const breakX = rStart + (4.5 * stepPx);
+            rivetsSvg += `<text x="${breakX.toFixed(1)}" y="${yMid + 3}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="11" font-weight="700">•••</text>`;
+        }
+
+        const pMidX = (rStart + r2X) / 2;
+        const edMidX = (x0 + rStart) / 2;
+
+        rivetSvg.innerHTML = `
+            <!-- Sheet Coupon -->
+            <rect x="${x0}" y="${yTop}" width="${sheetW}" height="${sheetH}" rx="2" fill="rgba(56,189,248,0.08)" stroke="var(--primary-color)" stroke-width="1.6"/>
+            <!-- Rivet Centerline -->
+            <line x1="${x0}" y1="${yMid}" x2="${x1}" y2="${yMid}" stroke="var(--primary-color)" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="6 3"/>
+            <!-- Datum Edge Accent -->
+            <line x1="${x0}" y1="${yTop - 18}" x2="${x0}" y2="${yTop + sheetH + 22}" stroke="var(--amber-color)" stroke-width="1.4"/>
+            <text x="${x0 + 3}" y="${yTop + sheetH + 19}" fill="var(--amber-color)" font-family="monospace" font-size="8.5" font-weight="700">DATUM 0.000"</text>
+
+            <!-- ED Dimension (Top Left) -->
+            <line x1="${rStart.toFixed(1)}" y1="${yTop - 16}" x2="${rStart.toFixed(1)}" y2="${yTop}" stroke="var(--amber-color)" stroke-width="1" stroke-dasharray="2 2"/>
+            <line x1="${x0}" y1="${yTop - 12}" x2="${rStart.toFixed(1)}" y2="${yTop - 12}" stroke="var(--amber-color)" stroke-width="1.3"/>
+            <text x="${Math.max(x0 + 26, edMidX).toFixed(1)}" y="${yTop - 18}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="9" font-weight="700">ED ${ed.toFixed(3)}"</text>
+
+            <!-- Pitch Dimension (Top Between R1 & R2) -->
+            <line x1="${r2X.toFixed(1)}" y1="${yTop - 16}" x2="${r2X.toFixed(1)}" y2="${yTop}" stroke="var(--success-text)" stroke-width="1" stroke-dasharray="2 2"/>
+            <line x1="${rStart.toFixed(1)}" y1="${yTop - 12}" x2="${r2X.toFixed(1)}" y2="${yTop - 12}" stroke="var(--success-text)" stroke-width="1.5"/>
+            <text x="${Math.max(pMidX, rStart + 46).toFixed(1)}" y="${yTop - 28}" text-anchor="middle" fill="var(--success-text)" font-family="monospace" font-size="9.5" font-weight="700">PITCH ${pitch.toFixed(3)}" (${count} RIVETS)</text>
+
+            <!-- Right ED Reference -->
+            <line x1="${rEnd.toFixed(1)}" y1="${yTop - 12}" x2="${x1}" y2="${yTop - 12}" stroke="var(--amber-color)" stroke-width="1.2" stroke-opacity="0.7"/>
+            <line x1="${x1}" y1="${yTop - 16}" x2="${x1}" y2="${yTop + sheetH + 22}" stroke="var(--border-strong)" stroke-width="1"/>
+
+            <!-- Rivets -->
+            ${rivetsSvg}
+
+            <!-- Overall Length Dimension (Bottom) -->
+            <line x1="${x0}" y1="${yTop + sheetH + 30}" x2="${x1}" y2="${yTop + sheetH + 30}" stroke="var(--primary-color)" stroke-width="1.3"/>
+            <rect x="136" y="${yTop + sheetH + 21}" width="88" height="16" rx="3" fill="var(--input-bg)"/>
+            <text x="180" y="${yTop + sheetH + 33}" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="9.5" font-weight="700">L = ${len.toFixed(3)}"</text>
+        `;
+
+        // Cumulative Datum Marks Strip (Cap display at 24 chips so huge counts stay tidy)
+        const limit = Math.min(count, 24);
+        let chipsHtml = '';
+        for (let i = 0; i < limit; i++) {
+            const mark = ed + (i * pitch);
+            chipsHtml += `<span class="hud-mark-chip"><strong>R${i + 1}</strong>${mark.toFixed(3)}"</span>`;
+        }
+        if (count > limit) {
+            const lastMark = ed + ((count - 1) * pitch);
+            chipsHtml += `<span class="hud-mark-chip"><strong>… R${count}</strong>${lastMark.toFixed(3)}"</span>`;
+        }
+        rivetStrip.innerHTML = chipsHtml;
+    }
+
+    // --- B. BEND ALLOWANCE & SIGHTLINE BLUEPRINT ---
+    function renderBendBlueprint() {
+        const t = parseFloat(document.getElementById('bendT')?.value);
+        const r = parseFloat(document.getElementById('bendR')?.value);
+        const angle = parseFloat(document.getElementById('bendAngle')?.value);
+        const flange = parseFloat(document.getElementById('bendFlange')?.value);
+
+        if (isNaN(t) || isNaN(r) || isNaN(angle) || t <= 0 || r <= 0 || angle <= 0 || angle >= 180) {
+            setBadge(bendBadge, 'STANDBY');
+            bendSvg.innerHTML = `
+                <rect x="18" y="48" width="220" height="62" rx="2" fill="rgba(56,189,248,0.06)" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="5 4"/>
+                <rect x="252" y="34" width="90" height="90" rx="4" fill="rgba(56,189,248,0.04)" stroke="var(--border-color)" stroke-width="1"/>
+                <text x="128" y="83" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="10.5">AWAITING BEND INPUTS</text>
+                <text x="297" y="83" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="9">PROFILE</text>
+            `;
+            return;
+        }
+
+        const ba = ((0.01743 * r) + (0.0078 * t)) * angle;
+        const kFactor = Math.tan((angle / 2) * (Math.PI / 180));
+        const sb = kFactor * (r + t);
+        const hasFlange = !isNaN(flange) && flange > sb;
+        const flat = hasFlange ? (flange - sb) : NaN;
+        const sl = hasFlange ? (flat + r) : NaN;
+
+        // Minimum Bend Radius Advisory Check (Rule of thumb: R >= 1T to 3T depending on alloy)
+        if (r < t) {
+            setBadge(bendBadge, `R < 1T // CRACK RISK`, 'status-warn');
+        } else {
+            setBadge(bendBadge, `${angle.toFixed(0)}° // BA ${ba.toFixed(3)}"`, 'status-ok');
+        }
+
+        // Left Section: Flat Pattern Layout Coordinates
+        const x0 = 16, yTop = 52, sheetH = 56;
+        const btl1X = 114;
+        const baWidth = 64;
+        const btl2X = btl1X + baWidth;
+        const xEnd = 236;
+
+        // Position Sightline visually relative to BA (clamped inside view so labels stay legible)
+        const slRatio = Math.max(0.22, Math.min(1.12, r / Math.max(ba, 0.001)));
+        const slX = btl1X + (baWidth * slRatio);
+        const slNearBtl = Math.abs(slX - btl1X) < 22 || Math.abs(slX - btl2X) < 22;
+        const slLabelY = slNearBtl ? (yTop - 28) : (yTop - 16);
+
+        // Right Section: Formed Bend Profile Inset
+        const px = 296, py = 96;
+        const legLen = 36;
+        const rad = angle * (Math.PI / 180);
+        // Horizontal base leg runs left; bent leg rises at the bend angle
+        const xBaseEnd = px - legLen;
+        const xBentEnd = px + Math.cos(Math.PI - rad) * legLen;
+        const yBentEnd = py - Math.sin(Math.PI - rad) * legLen;
+
+        const flatLabel = hasFlange ? `${flat.toFixed(3)}"` : 'ADD FLANGE';
+        const slLabel = hasFlange ? `SL ${sl.toFixed(3)}"` : `BTL + ${r.toFixed(3)}"`;
+
+        bendSvg.innerHTML = `
+            <!-- Flat Sheet Blank -->
+            <rect x="${x0}" y="${yTop}" width="${xEnd - x0}" height="${sheetH}" rx="2" fill="rgba(56,189,248,0.07)" stroke="var(--primary-color)" stroke-width="1.5"/>
+
+            <!-- Shaded Bend Allowance Zone -->
+            <rect x="${btl1X}" y="${yTop}" width="${baWidth}" height="${sheetH}" fill="rgba(34,211,238,0.18)"/>
+
+            <!-- Datum Edge -->
+            <line x1="${x0}" y1="${yTop - 16}" x2="${x0}" y2="${yTop + sheetH + 40}" stroke="var(--text-main)" stroke-width="1.4"/>
+            <text x="${x0 + 3}" y="${yTop - 20}" fill="var(--text-muted)" font-family="monospace" font-size="8">0.000"</text>
+
+            <!-- BTL 1 & BTL 2 -->
+            <line x1="${btl1X}" y1="${yTop - 12}" x2="${btl1X}" y2="${yTop + sheetH + 18}" stroke="var(--primary-color)" stroke-width="1.4"/>
+            <text x="${btl1X}" y="${yTop - 16}" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">BTL 1</text>
+
+            <line x1="${btl2X}" y1="${yTop - 12}" x2="${btl2X}" y2="${yTop + sheetH + 18}" stroke="var(--primary-color)" stroke-width="1.4"/>
+            <text x="${btl2X}" y="${yTop - 16}" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">BTL 2</text>
+
+            <!-- Brake Nose Marker & Amber Sightline -->
+            <text x="${slX.toFixed(1)}" y="${slLabelY}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="8.5" font-weight="800">SL</text>
+            <polygon points="${slX.toFixed(1)},${yTop - 2} ${(slX - 5).toFixed(1)},${yTop - 10} ${(slX + 5).toFixed(1)},${yTop - 10}" fill="var(--amber-color)"/>
+            <line x1="${slX.toFixed(1)}" y1="${yTop}" x2="${slX.toFixed(1)}" y2="${yTop + sheetH}" stroke="var(--amber-color)" stroke-width="1.8" stroke-dasharray="4 3"/>
+            <line x1="${slX.toFixed(1)}" y1="${yTop + sheetH + 22}" x2="${slX.toFixed(1)}" y2="${yTop + sheetH + 38}" stroke="var(--amber-color)" stroke-width="1.6" stroke-dasharray="3 2"/>
+
+            <!-- FLAT Dimension (Datum to BTL 1) -->
+            <line x1="${x0}" y1="${yTop + sheetH + 14}" x2="${btl1X}" y2="${yTop + sheetH + 14}" stroke="var(--primary-color)" stroke-width="1.2"/>
+            <text x="${(x0 + btl1X) / 2}" y="${yTop + sheetH + 11}" text-anchor="middle" fill="var(--text-main)" font-family="monospace" font-size="8.5" font-weight="700">FLAT: ${flatLabel}</text>
+
+            <!-- BA Dimension (BTL 1 to BTL 2) -->
+            <line x1="${btl1X}" y1="${yTop + sheetH + 14}" x2="${btl2X}" y2="${yTop + sheetH + 14}" stroke="var(--accent-color)" stroke-width="1.4"/>
+            <text x="${(btl1X + btl2X) / 2}" y="${yTop + sheetH + 11}" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="8.5" font-weight="700">BA ${ba.toFixed(3)}"</text>
+
+            <!-- Sightline Dimension from Datum -->
+            <line x1="${x0}" y1="${yTop + sheetH + 34}" x2="${slX.toFixed(1)}" y2="${yTop + sheetH + 34}" stroke="var(--amber-color)" stroke-width="1.5"/>
+            <text x="${(x0 + slX) / 2}" y="${yTop + sheetH + 46}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="9.5" font-weight="800">${slLabel}</text>
+
+            <!-- Formed Profile Inset Box -->
+            <rect x="250" y="24" width="96" height="118" rx="4" fill="rgba(15,27,46,0.45)" stroke="var(--border-color)" stroke-width="1"/>
+            <text x="298" y="38" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="8" font-weight="700">FORMED (${angle.toFixed(0)}°)</text>
+            <!-- Profile Legs -->
+            <path d="M ${xBaseEnd.toFixed(1)} ${py} L ${px} ${py} L ${xBentEnd.toFixed(1)} ${yBentEnd.toFixed(1)}" fill="none" stroke="var(--primary-color)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle cx="${px}" cy="${py}" r="3" fill="var(--amber-color)"/>
+            <!-- Profile Specs -->
+            <text x="298" y="120" text-anchor="middle" fill="var(--text-main)" font-family="monospace" font-size="8.5">R ${r.toFixed(3)}" | T ${t.toFixed(3)}"</text>
+            <text x="298" y="133" text-anchor="middle" fill="var(--success-text)" font-family="monospace" font-size="8.5" font-weight="700">SB ${sb.toFixed(4)}"</text>
+        `;
+    }
+
+    // Wire up buttons & live updates
+    document.getElementById('calcMetalBtn')?.addEventListener('click', () => setTimeout(renderRivetBlueprint, 15));
+    document.getElementById('calcRivetBtn')?.addEventListener('click', renderRivetBlueprint);
+    document.getElementById('calcBendBtn')?.addEventListener('click', renderBendBlueprint);
+
+    ['rivetLen', 'rivetED', 'rivetCount'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', renderRivetBlueprint);
+    });
+    ['bendT', 'bendR', 'bendAngle', 'bendFlange'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', renderBendBlueprint);
+    });
+
+    // Sync blueprint resets when local Clear or Module Reset is tapped
+    document.getElementById('module-metal')?.addEventListener('click', (e) => {
+        if (e.target.classList.contains('local-clear-btn') || e.target.classList.contains('module-reset-btn')) {
+            setTimeout(() => {
+                renderRivetBlueprint();
+                renderBendBlueprint();
+            }, 30);
+        }
+    });
+
+    // Initial render after Omni-Vault restores saved inputs on boot
+    setTimeout(() => {
+        renderRivetBlueprint();
+        renderBendBlueprint();
+    }, 120);
+})();
+
 
 // --- 4. ELECTRICAL MODULE ---
 document.getElementById('calcElecBtn').addEventListener('click', () => {
@@ -3340,6 +3639,1272 @@ initCfrDatabase();
     targetInput.addEventListener('input', updateTargetMarker);
 
     updateTargetMarker();
+})();
+
+// =========================================================================
+// 22. HARDWARE CALLOUT DECODER (V2 EXPANDED) & AC 43.13-1B TORQUE ENGINE
+// =========================================================================
+(function initHardwareModule() {
+    const calloutInput = document.getElementById('hwCalloutInput');
+    const decodeBtn = document.getElementById('decodeHwBtn');
+    const statusBadge = document.getElementById('hwStatusBadge');
+    const markingSvg = document.getElementById('hwMarkingSvg');
+    const specGrid = document.getElementById('hwSpecGrid');
+    const advisoryBox = document.getElementById('hwAdvisoryBox');
+    const catBar = document.getElementById('hwCatBar');
+    const presetStrip = document.getElementById('hwPresetStrip');
+
+    const seriesSelect = document.getElementById('hwThreadSeries');
+    const sizeSelect = document.getElementById('hwTorqueSize');
+    const nutSelect = document.getElementById('hwNutType');
+    const dragInput = document.getElementById('hwDragTorque');
+    const baseOut = document.getElementById('hwBaseTorqueOut');
+    const finalOut = document.getElementById('hwFinalTorqueOut');
+    const ftLbsOut = document.getElementById('hwFinalFtLbsOut');
+    const maxOut = document.getElementById('hwMaxTorqueOut');
+    const torqueWarn = document.getElementById('hwTorqueWarn');
+    const sendExtBtn = document.getElementById('hwSendToExtBtn');
+
+    if (!calloutInput || !markingSvg || !sizeSelect) return;
+
+    // --- PRESET CATALOG BY CATEGORY ---
+    const PRESETS = {
+        bolts:   ['AN4-12A', 'AN3CH7', 'AN174-10', 'AN23-12A', 'MS20004-12', 'NAS6604-12', 'NAS1104-8'],
+        nuts:    ['AN310-4', 'AN320-3', 'MS21044N4', 'MS21083N3', 'MS21042L4', 'MS21043-4', 'MS21045-5'],
+        washers: ['NAS1149F0432P', 'NAS1149C0363R', 'NAS1149D0463J', 'AN960-416L', 'AN960C10', 'AN970-4'],
+        screws:  ['MS27039-1-10', 'MS27039-0812', 'AN525-10R8', 'AN526C632R6', 'AN509-10R8'],
+        rivets:  ['MS20470AD4-6', 'MS20426DD5-8', 'CR3213-4-3', 'CR3242-5-4', 'HL18PB-6-4', 'MS24665-132', 'AN380-2-2']
+    };
+
+    // --- FAA AC 43.13-1B TABLE 7-1 (Oil-Free Cad-Plated Steel, in-lbs) ---
+    const TABLE_7_1 = {
+        fine: [
+            { size: '8-36',    an: null,   tMin: 12,   tMax: 15,    sMin: 7,    sMax: 9,    maxT: 20,    maxS: 12 },
+            { size: '10-32',   an: 'AN3',  tMin: 20,   tMax: 25,    sMin: 12,   sMax: 15,   maxT: 40,    maxS: 25 },
+            { size: '1/4-28',  an: 'AN4',  tMin: 50,   tMax: 70,    sMin: 30,   sMax: 40,   maxT: 100,   maxS: 60 },
+            { size: '5/16-24', an: 'AN5',  tMin: 100,  tMax: 140,   sMin: 60,   sMax: 85,   maxT: 225,   maxS: 140 },
+            { size: '3/8-24',  an: 'AN6',  tMin: 160,  tMax: 190,   sMin: 95,   sMax: 110,  maxT: 390,   maxS: 240 },
+            { size: '7/16-20', an: 'AN7',  tMin: 450,  tMax: 500,   sMin: 270,  sMax: 300,  maxT: 840,   maxS: 500 },
+            { size: '1/2-20',  an: 'AN8',  tMin: 480,  tMax: 690,   sMin: 290,  sMax: 410,  maxT: 1100,  maxS: 660 },
+            { size: '9/16-18', an: 'AN9',  tMin: 800,  tMax: 1000,  sMin: 480,  sMax: 600,  maxT: 1600,  maxS: 960 },
+            { size: '5/8-18',  an: 'AN10', tMin: 1100, tMax: 1300,  sMin: 600,  sMax: 780,  maxT: 2400,  maxS: 1400 },
+            { size: '3/4-16',  an: 'AN12', tMin: 2300, tMax: 2500,  sMin: 1300, sMax: 1500, maxT: 5000,  maxS: 3000 },
+            { size: '7/8-14',  an: 'AN14', tMin: 2500, tMax: 3000,  sMin: 1500, sMax: 1800, maxT: 7000,  maxS: 4200 },
+            { size: '1-14',    an: 'AN16', tMin: 3700, tMax: 5500,  sMin: 2200, sMax: 3300, maxT: 10000, maxS: 6000, estShear: true },
+            { size: '1-1/8-12',an: 'AN18', tMin: 5000, tMax: 7000,  sMin: 3000, sMax: 4200, maxT: 15000, maxS: 9000, estShear: true },
+            { size: '1-1/4-12',an: 'AN20', tMin: 9000, tMax: 11000, sMin: 5400, sMax: 6600, maxT: 25000, maxS: 15000, estShear: true }
+        ],
+        coarse: [
+            { size: '8-32',    an: null, tMin: 12,   tMax: 15,   sMin: 7,    sMax: 9,    maxT: 20,   maxS: 12 },
+            { size: '10-24',   an: null, tMin: 20,   tMax: 25,   sMin: 12,   sMax: 15,   maxT: 35,   maxS: 21 },
+            { size: '1/4-20',  an: null, tMin: 40,   tMax: 50,   sMin: 25,   sMax: 30,   maxT: 75,   maxS: 45 },
+            { size: '5/16-18', an: null, tMin: 80,   tMax: 90,   sMin: 48,   sMax: 55,   maxT: 160,  maxS: 100 },
+            { size: '3/8-16',  an: null, tMin: 160,  tMax: 185,  sMin: 95,   sMax: 100,  maxT: 275,  maxS: 170 },
+            { size: '7/16-14', an: null, tMin: 235,  tMax: 255,  sMin: 140,  sMax: 155,  maxT: 475,  maxS: 280 },
+            { size: '1/2-13',  an: null, tMin: 400,  tMax: 480,  sMin: 240,  sMax: 290,  maxT: 880,  maxS: 520 },
+            { size: '9/16-12', an: null, tMin: 500,  tMax: 700,  sMin: 300,  sMax: 420,  maxT: 1100, maxS: 650 },
+            { size: '5/8-11',  an: null, tMin: 700,  tMax: 900,  sMin: 420,  sMax: 540,  maxT: 1500, maxS: 900 },
+            { size: '3/4-10',  an: null, tMin: 1150, tMax: 1600, sMin: 700,  sMax: 950,  maxT: 2500, maxS: 1500 },
+            { size: '7/8-9',   an: null, tMin: 2200, tMax: 3000, sMin: 1300, sMax: 1800, maxT: 4600, maxS: 2700 }
+        ]
+    };
+
+    const AN_DIAMETERS = {
+        3:  { frac: '3/16"',   dec: 0.190, thread: '10-32',    wrench: '3/8"',    socket: '5/32"' },
+        4:  { frac: '1/4"',    dec: 0.250, thread: '1/4-28',   wrench: '7/16"',   socket: '3/16"' },
+        5:  { frac: '5/16"',   dec: 0.3125,thread: '5/16-24',  wrench: '1/2"',    socket: '7/32"' },
+        6:  { frac: '3/8"',    dec: 0.375, thread: '3/8-24',   wrench: '9/16"',   socket: '5/16"' },
+        7:  { frac: '7/16"',   dec: 0.4375,thread: '7/16-20',  wrench: '5/8"',    socket: '5/16"' },
+        8:  { frac: '1/2"',    dec: 0.500, thread: '1/2-20',   wrench: '3/4"',    socket: '3/8"' },
+        9:  { frac: '9/16"',   dec: 0.5625,thread: '9/16-18',  wrench: '7/8"',    socket: '7/16"' },
+        10: { frac: '5/8"',    dec: 0.625, thread: '5/8-18',   wrench: '15/16"',  socket: '1/2"' },
+        12: { frac: '3/4"',    dec: 0.750, thread: '3/4-16',   wrench: '1-1/16"', socket: '9/16"' },
+        14: { frac: '7/8"',    dec: 0.875, thread: '7/8-14',   wrench: '1-1/4"',  socket: '5/8"' },
+        16: { frac: '1"',      dec: 1.000, thread: '1-14',     wrench: '1-7/16"', socket: '3/4"' },
+        18: { frac: '1-1/8"',  dec: 1.125, thread: '1-1/8-12', wrench: '1-5/8"',  socket: '7/8"' },
+        20: { frac: '1-1/4"',  dec: 1.250, thread: '1-1/4-12', wrench: '1-13/16"',socket: '7/8"' }
+    };
+
+    // Nut size codes for MS21044 / MS21083 / MS21042 / MS21043 / MS21045 / MS21046
+    const MS_NUT_SIZES = {
+        '04': { thread: '4-40',     series: 'coarse', frac: '#4 (0.112")',  t71: null },
+        '06': { thread: '6-32',     series: 'coarse', frac: '#6 (0.138")',  t71: null },
+        '08': { thread: '8-32',     series: 'coarse', frac: '#8 (0.164")',  t71: '8-32' },
+        '3':  { thread: '10-32',    series: 'fine',   frac: '#10 (3/16")',  t71: '10-32' },
+        '4':  { thread: '1/4-28',   series: 'fine',   frac: '1/4"',         t71: '1/4-28' },
+        '5':  { thread: '5/16-24',  series: 'fine',   frac: '5/16"',        t71: '5/16-24' },
+        '6':  { thread: '3/8-24',   series: 'fine',   frac: '3/8"',         t71: '3/8-24' },
+        '7':  { thread: '7/16-20',  series: 'fine',   frac: '7/16"',        t71: '7/16-20' },
+        '8':  { thread: '1/2-20',   series: 'fine',   frac: '1/2"',         t71: '1/2-20' },
+        '9':  { thread: '9/16-18',  series: 'fine',   frac: '9/16"',        t71: '9/16-18' },
+        '10': { thread: '5/8-18',   series: 'fine',   frac: '5/8"',         t71: '5/8-18' },
+        '12': { thread: '3/4-16',   series: 'fine',   frac: '3/4"',         t71: '3/4-16' },
+        '14': { thread: '7/8-14',   series: 'fine',   frac: '7/8"',         t71: '7/8-14' },
+        '16': { thread: '1-14',     series: 'fine',   frac: '1"',           t71: '1-14' },
+        '18': { thread: '1-1/8-12', series: 'fine',   frac: '1-1/8"',       t71: '1-1/8-12' },
+        '20': { thread: '1-1/4-12', series: 'fine',   frac: '1-1/4"',       t71: '1-1/4-12' }
+    };
+
+    const LEGACY_NUT_SIZES = {
+        '440': '04', '632': '06', '832': '08', '1032': '3',
+        '428': '4',  '524': '5',  '624': '6',  '720': '7',
+        '820': '8',  '918': '9',  '1018': '10','1216': '12'
+    };
+
+    const NAS1149_MATS = {
+        F: { name: 'Carbon Steel (1010/1020)', anCode: '' },
+        C: { name: '300 Series CRES Stainless', anCode: 'C' },
+        D: { name: '2024-T3 Aluminum Alloy', anCode: 'D' },
+        E: { name: 'A286 High-Temp CRES', anCode: 'C' },
+        G: { name: '4130 Alloy Steel', anCode: '' },
+        B: { name: 'Brass (Non-Magnetic)', anCode: 'B' }
+    };
+
+    const NAS1149_FINISH = {
+        P: 'Cadmium Plated (QQ-P-416 Type II)',
+        R: 'Passivated (CRES)',
+        K: 'Anodized (Aluminum)',
+        J: 'Chemical Film / Alodine',
+        B: 'Black Oxide',
+        H: 'Plain / Unplated'
+    };
+
+    const NAS1149_SIZES = {
+        N2: { fit: '#2 Screw',  id: '0.099"', od: '0.250"', an: '2' },
+        N4: { fit: '#4 Screw',  id: '0.125"', od: '0.312"', an: '4' },
+        N6: { fit: '#6 Screw',  id: '0.149"', od: '0.375"', an: '6' },
+        N8: { fit: '#8 Screw',  id: '0.174"', od: '0.375"', an: '8' },
+        '03': { fit: '#10 / AN3 (3/16")', id: '0.203"', od: '0.438"', an: '10' },
+        '04': { fit: '1/4" / AN4',        id: '0.265"', od: '0.500"', an: '416' },
+        '05': { fit: '5/16" / AN5',       id: '0.328"', od: '0.562"', an: '516' },
+        '06': { fit: '3/8" / AN6',        id: '0.390"', od: '0.625"', an: '616' },
+        '07': { fit: '7/16" / AN7',       id: '0.453"', od: '0.750"', an: '716' },
+        '08': { fit: '1/2" / AN8',        id: '0.515"', od: '0.875"', an: '816' },
+        '09': { fit: '9/16" / AN9',       id: '0.578"', od: '1.062"', an: '916' },
+        '10': { fit: '5/8" / AN10',       id: '0.640"', od: '1.188"', an: '1016' },
+        '12': { fit: '3/4" / AN12',       id: '0.765"', od: '1.312"', an: '1216' },
+        '14': { fit: '7/8" / AN14',       id: '0.890"', od: '1.500"', an: '1416' },
+        '16': { fit: '1" / AN16',         id: '1.015"', od: '1.750"', an: '1616' }
+    };
+
+    const AN960_SIZES = {
+        '4':    { fit: '#4 Screw',        id: '0.125"', od: '0.312"', stdT: '32', thinT: '16', nasSize: 'N4' },
+        '6':    { fit: '#6 Screw',        id: '0.149"', od: '0.375"', stdT: '32', thinT: '16', nasSize: 'N6' },
+        '8':    { fit: '#8 Screw',        id: '0.174"', od: '0.375"', stdT: '32', thinT: '16', nasSize: 'N8' },
+        '10':   { fit: '#10 / AN3 (3/16")',id: '0.203"', od: '0.438"', stdT: '63', thinT: '32', nasSize: '03' },
+        '416':  { fit: '1/4" / AN4',      id: '0.265"', od: '0.500"', stdT: '63', thinT: '32', nasSize: '04' },
+        '516':  { fit: '5/16" / AN5',     id: '0.328"', od: '0.562"', stdT: '63', thinT: '32', nasSize: '05' },
+        '616':  { fit: '3/8" / AN6',      id: '0.390"', od: '0.625"', stdT: '63', thinT: '32', nasSize: '06' },
+        '716':  { fit: '7/16" / AN7',     id: '0.453"', od: '0.750"', stdT: '63', thinT: '32', nasSize: '07' },
+        '816':  { fit: '1/2" / AN8',      id: '0.515"', od: '0.875"', stdT: '63', thinT: '32', nasSize: '08' },
+        '916':  { fit: '9/16" / AN9',     id: '0.578"', od: '1.062"', stdT: '63', thinT: '32', nasSize: '09' },
+        '1016': { fit: '5/8" / AN10',     id: '0.640"', od: '1.188"', stdT: '63', thinT: '32', nasSize: '10' },
+        '1216': { fit: '3/4" / AN12',     id: '0.765"', od: '1.312"', stdT: '90', thinT: '32', nasSize: '12' }
+    };
+
+    const RIVET_ALLOYS = {
+        A:  { alloy: '1100 Aluminum',     mark: 'Plain (No Mark)',  markType: 'plain',   shear: '10,000 psi', note: 'Soft, non-structural parts only.' },
+        AD: { alloy: '2117-T4 Aluminum',  mark: 'Dimple (Recessed)',markType: 'dimple',  shear: '30,000 psi', note: 'Standard field rivet; driven as received.' },
+        D:  { alloy: '2017-T4 Aluminum',  mark: 'Raised Dot',       markType: 'dot',     shear: '34,000 psi', note: 'Icebox rivet (>3/16" must be heat-treated & refrigerated).' },
+        DD: { alloy: '2024-T4 Aluminum',  mark: 'Two Raised Dashes',markType: 'dd',      shear: '41,000 psi', note: 'Icebox rivet — drive within minutes of removal from freezer.' },
+        B:  { alloy: '5056 Aluminum',     mark: 'Raised Cross (+)', markType: 'cross',   shear: '27,000 psi', note: 'Used for magnesium alloy structures.' },
+        M:  { alloy: 'Monel (Ni-Cu)',     mark: 'Two Dimples',      markType: 'monel',   shear: '49,000 psi', note: 'High-temp / corrosion-resistant steel & nickel structures.' }
+    };
+
+    const RIVET_DRILLS = {
+        2: { drill: '#50', cleco: 'Zinc' },
+        3: { drill: '#40', cleco: 'Silver' },
+        4: { drill: '#30', cleco: 'Copper' },
+        5: { drill: '#21', cleco: 'Black' },
+        6: { drill: '#11', cleco: 'Brass' },
+        8: { drill: 'Letter F (1/4")', cleco: 'Copper / Green' }
+    };
+
+    const CHERRYMAX_SERIES = {
+        '3212': { head: '100° Flush (CSK)',  csk: true,  oversize: false, mat: '5056 Al Sleeve / Alloy Steel Stem (50 ksi)', anvil: 'Gold Anvil (Nominal)' },
+        '3213': { head: 'Universal Head',    csk: false, oversize: false, mat: '5056 Al Sleeve / Alloy Steel Stem (50 ksi)', anvil: 'Gold Anvil (Nominal)' },
+        '3214': { head: '100° Unisink',      csk: true,  oversize: false, mat: '5056 Al Sleeve / Alloy Steel Stem (50 ksi)', anvil: 'Gold Anvil (Nominal)' },
+        '3222': { head: '100° Flush (CRES)', csk: true,  oversize: false, mat: '5056 Al Sleeve / CRES Stem (50 ksi)',        anvil: 'Gold Anvil (Nominal)' },
+        '3223': { head: 'Universal (CRES)',  csk: false, oversize: false, mat: '5056 Al Sleeve / CRES Stem (50 ksi)',        anvil: 'Gold Anvil (Nominal)' },
+        '3242': { head: '100° Flush (1/64" O/S)', csk: true,  oversize: true, mat: '5056 Al Sleeve / Alloy Steel Stem (Oversize)', anvil: 'Silver Anvil (+1/64" O/S)' },
+        '3243': { head: 'Universal (1/64" O/S)',  csk: false, oversize: true, mat: '5056 Al Sleeve / Alloy Steel Stem (Oversize)', anvil: 'Silver Anvil (+1/64" O/S)' },
+        '3244': { head: 'Unisink (1/64" O/S)',    csk: true,  oversize: true, mat: '5056 Al Sleeve / Alloy Steel Stem (Oversize)', anvil: 'Silver Anvil (+1/64" O/S)' },
+        '3522': { head: '100° Flush (Monel)',csk: true,  oversize: false, mat: 'Monel Sleeve / CRES Stem (55 ksi)',          anvil: 'Gold Anvil (Nominal)' },
+        '3523': { head: 'Universal (Monel)', csk: false, oversize: false, mat: 'Monel Sleeve / CRES Stem (55 ksi)',          anvil: 'Gold Anvil (Nominal)' },
+        '3552': { head: '100° Flush (Monel O/S)', csk: true,  oversize: true, mat: 'Monel Sleeve / CRES Stem (+1/64" O/S)',  anvil: 'Silver Anvil (+1/64" O/S)' },
+        '3553': { head: 'Universal (Monel O/S)',  csk: false, oversize: true, mat: 'Monel Sleeve / CRES Stem (+1/64" O/S)',  anvil: 'Silver Anvil (+1/64" O/S)' }
+    };
+
+    const CHERRYMAX_DRILLS = {
+        4: { nom: '#30 (.129–.132")', os: '#27 (.143–.146")' },
+        5: { nom: '#20 (.160–.164")', os: '#16 (.176–.180")' },
+        6: { nom: '#11 (.192–.196")', os: '#7 (.207–.211")' },
+        8: { nom: 'Letter F (.256–.261")', os: 'Letter I (.272–.277")' }
+    };
+
+    const HILOK_SERIES = {
+        '10': { mat: '6Al-4V Titanium (95 ksi Shear)',  head: 'Protruding Shear Head',  csk: false, role: 'Shear' },
+        '11': { mat: '6Al-4V Titanium (95 ksi Shear)',  head: '100° Flush Shear Head',  csk: true,  role: 'Shear' },
+        '12': { mat: '6Al-4V Titanium (160 ksi Tens)',  head: 'Protruding Tension Head',csk: false, role: 'Tension' },
+        '13': { mat: '6Al-4V Titanium (160 ksi Tens)',  head: '100° Flush Tension Head',csk: true,  role: 'Tension' },
+        '18': { mat: 'Alloy Steel (95 ksi Shear)',      head: 'Protruding Shear Head',  csk: false, role: 'Shear' },
+        '19': { mat: 'Alloy Steel (95 ksi Shear)',      head: '100° Flush Shear Head',  csk: true,  role: 'Shear' },
+        '20': { mat: 'Alloy Steel (160 ksi Tensile)',   head: 'Protruding Tension Head',csk: false, role: 'Tension' },
+        '21': { mat: 'Alloy Steel (160 ksi Tensile)',   head: '100° Flush Tension Head',csk: true,  role: 'Tension' }
+    };
+
+    const HILOK_FINISH = {
+        PB: 'Cad Plate Type II + Cetyl Alcohol Lube',
+        HC: 'Cad Plate Type I + Cetyl Alcohol Lube',
+        V:  'Plain / Bare (Titanium)',
+        D:  'Dry Film Lube / Hi-Kote',
+        K:  'Hi-Kote 1 Aluminum Coating'
+    };
+
+    const MS24665_MAP = {
+        '5':   { dia: 1, len: 2,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-1-2',  bolts: 'Tiny clevis / carb links' },
+        '7':   { dia: 1, len: 3,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-1-3',  bolts: 'Tiny clevis / links' },
+        '9':   { dia: 1, len: 4,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-1-4',  bolts: 'Tiny clevis / links' },
+        '132': { dia: 2, len: 2,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-2-2',  bolts: 'AN3, AN4, AN5' },
+        '134': { dia: 2, len: 3,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-2-3',  bolts: 'AN3, AN4, AN5' },
+        '136': { dia: 2, len: 4,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-2-4',  bolts: 'AN3, AN4, AN5' },
+        '138': { dia: 2, len: 5,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-2-5',  bolts: 'AN3, AN4, AN5' },
+        '140': { dia: 2, len: 6,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-2-6',  bolts: 'AN3, AN4, AN5' },
+        '151': { dia: 2, len: 2,  mat: 'CRES Stainless Steel',    an: 'AN381-2-8',  bolts: 'AN3, AN4, AN5' },
+        '153': { dia: 2, len: 3,  mat: 'CRES Stainless Steel',    an: 'AN381-2-12', bolts: 'AN3, AN4, AN5' },
+        '155': { dia: 2, len: 4,  mat: 'CRES Stainless Steel',    an: 'AN381-2-16', bolts: 'AN3, AN4, AN5' },
+        '281': { dia: 3, len: 2,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-3-2',  bolts: 'AN6, AN7, AN8' },
+        '283': { dia: 3, len: 3,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-3-3',  bolts: 'AN6, AN7, AN8' },
+        '285': { dia: 3, len: 4,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-3-4',  bolts: 'AN6, AN7, AN8' },
+        '287': { dia: 3, len: 5,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-3-5',  bolts: 'AN6, AN7, AN8' },
+        '289': { dia: 3, len: 6,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-3-6',  bolts: 'AN6, AN7, AN8' },
+        '300': { dia: 3, len: 3,  mat: 'CRES Stainless Steel',    an: 'AN381-3-12', bolts: 'AN6, AN7, AN8' },
+        '302': { dia: 3, len: 4,  mat: 'CRES Stainless Steel',    an: 'AN381-3-16', bolts: 'AN6, AN7, AN8' },
+        '351': { dia: 4, len: 3,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-4-3',  bolts: 'AN9, AN10, AN12' },
+        '353': { dia: 4, len: 4,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-4-4',  bolts: 'AN9, AN10, AN12' },
+        '355': { dia: 4, len: 5,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-4-5',  bolts: 'AN9, AN10, AN12' },
+        '357': { dia: 4, len: 6,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-4-6',  bolts: 'AN9, AN10, AN12' },
+        '360': { dia: 4, len: 8,  mat: 'Cad-Plated Carbon Steel', an: 'AN380-4-8',  bolts: 'AN9, AN10, AN12' }
+    };
+
+    function formatFraction(num, den) {
+        if (num % 1 !== 0) return `${num}/${den}" (${(num / den).toFixed(3)}")`;
+        const whole = Math.floor(num / den);
+        const rem = num % den;
+        if (rem === 0) return `${whole}" (${(num / den).toFixed(3)}")`;
+        const g = (a, b) => (b ? g(b, a % b) : a);
+        const div = g(rem, den);
+        const frac = `${rem / div}/${den / div}`;
+        return whole > 0
+            ? `${whole}-${frac}" (${(num / den).toFixed(3)}")`
+            : `${frac}" (${(num / den).toFixed(3)}")`;
+    }
+
+    function decodeAnLength(codeStr) {
+        const n = parseInt(codeStr, 10);
+        if (isNaN(n) || n < 3) return null;
+        if (n === 8 || n === 9) return { invalid: true };
+        const inches = n >= 10 ? Math.floor(n / 10) : 0;
+        const eighths = n >= 10 ? (n % 10) : n;
+        if (eighths >= 8) return { invalid: true };
+        const totalEighths = (inches * 8) + eighths;
+        return { text: formatFraction(totalEighths, 8), dec: totalEighths / 8 };
+    }
+
+    function setHwBadge(text, statusClass = '') {
+        statusBadge.textContent = text;
+        statusBadge.className = 'hud-spec-badge' + (statusClass ? ` ${statusClass}` : '');
+    }
+
+    // --- RENDER PRESET CHIPS FOR SELECTED CATEGORY ---
+    function renderPresets(cat) {
+        if (!presetStrip) return;
+        const list = PRESETS[cat] || PRESETS.bolts;
+        presetStrip.innerHTML = list.map(code =>
+            `<button type="button" class="hw-preset-chip" data-callout="${code}">${code}</button>`
+        ).join('');
+    }
+
+    // --- MULTI-FAMILY SVG HUD RENDERER ---
+    function renderFastenerSvg(spec) {
+        if (!spec) {
+            markingSvg.innerHTML = `
+                <polygon points="88,40 120,58 120,94 88,112 56,94 56,58" fill="rgba(56,189,248,0.05)" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <rect x="172" y="56" width="152" height="38" rx="3" fill="rgba(56,189,248,0.04)" stroke="var(--border-color)" stroke-width="1.2" stroke-dasharray="4 3"/>
+                <text x="88" y="134" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="8.5">HEAD / FACE VIEW</text>
+                <text x="248" y="79" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="10">AWAITING CALLOUT</text>
+            `;
+            return;
+        }
+
+        const cx = 88, cy = 74;
+        let headShape = '';
+        let markSvg = '';
+        let profileSvg = '';
+
+        // 1. BOLTS (Hex, Clevis, Internal Wrenching)
+        if (spec.kind === 'bolt') {
+            if (spec.boltStyle === 'clevis') {
+                headShape = `<circle cx="${cx}" cy="${cy}" r="33" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>`;
+                markSvg = `<rect x="${cx - 26}" y="${cy - 4}" width="52" height="8" rx="1" fill="var(--input-bg)" stroke="var(--amber-color)" stroke-width="1.6"/>`;
+                profileSvg = `
+                    <path d="M 196 48 Q 174 54 174 74 Q 174 94 196 100 Z" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>
+                    <rect x="196" y="64" width="90" height="20" fill="rgba(56,189,248,0.08)" stroke="var(--primary-color)" stroke-width="1.6"/>
+                    <rect x="286" y="64" width="38" height="20" fill="rgba(34,211,238,0.14)" stroke="var(--accent-color)" stroke-width="1.6"/>
+                    ${spec.drilledShank ? `<circle cx="312" cy="74" r="3" fill="var(--amber-color)"/><text x="312" y="54" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">COTTER HOLE</text>` : `<text x="294" y="54" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="7.5">UNDRILLED</text>`}
+                    <line x1="196" y1="108" x2="324" y2="108" stroke="var(--primary-color)" stroke-width="1.2"/>
+                    <text x="260" y="122" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+                `;
+            } else if (spec.boltStyle === 'socket') {
+                headShape = `
+                    <circle cx="${cx}" cy="${cy}" r="34" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>
+                    <circle cx="${cx}" cy="${cy}" r="27" fill="none" stroke="var(--border-strong)" stroke-width="1"/>
+                `;
+                markSvg = `<polygon points="88,56 104,65 104,83 88,92 72,83 72,65" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2.2"/>`;
+                profileSvg = `
+                    <polygon points="174,50 202,46 202,102 174,98" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>
+                    <rect x="174" y="65" width="16" height="18" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="1.2" stroke-dasharray="2 2"/>
+                    <rect x="202" y="64" width="76" height="20" fill="rgba(56,189,248,0.08)" stroke="var(--primary-color)" stroke-width="1.6"/>
+                    <rect x="278" y="64" width="48" height="20" fill="rgba(34,211,238,0.14)" stroke="var(--accent-color)" stroke-width="1.6"/>
+                    <text x="264" y="54" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">160 KSI INTERNAL WRENCHING</text>
+                    <line x1="202" y1="106" x2="278" y2="106" stroke="var(--accent-color)" stroke-width="1.4"/>
+                    <text x="260" y="121" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+                `;
+            } else {
+                headShape = `
+                    <polygon points="88,34 123,54 123,94 88,114 53,94 53,54" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>
+                    <circle cx="${cx}" cy="${cy}" r="27" fill="none" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="3 2"/>
+                `;
+                if (spec.drilledHead) {
+                    headShape += `<circle cx="88" cy="40" r="2.6" fill="var(--amber-color)"/><circle cx="117" cy="57" r="2.6" fill="var(--amber-color)"/><circle cx="117" cy="91" r="2.6" fill="var(--amber-color)"/>`;
+                }
+                if (spec.markType === 'star') {
+                    markSvg = `<line x1="${cx - 10}" y1="${cy - 10}" x2="${cx + 10}" y2="${cy + 10}" stroke="var(--accent-color)" stroke-width="2.6" stroke-linecap="round"/><line x1="${cx + 10}" y1="${cy - 10}" x2="${cx - 10}" y2="${cy + 10}" stroke="var(--accent-color)" stroke-width="2.6" stroke-linecap="round"/><line x1="${cx}" y1="${cy - 13}" x2="${cx}" y2="${cy + 13}" stroke="var(--accent-color)" stroke-width="2.2" stroke-linecap="round"/>`;
+                } else if (spec.markType === 'dash') {
+                    markSvg = `<line x1="${cx - 13}" y1="${cy}" x2="${cx + 13}" y2="${cy}" stroke="var(--accent-color)" stroke-width="3.2" stroke-linecap="round"/>`;
+                } else if (spec.markType === 'dd') {
+                    markSvg = `<line x1="${cx - 12}" y1="${cy - 5}" x2="${cx + 12}" y2="${cy - 5}" stroke="var(--amber-color)" stroke-width="3" stroke-linecap="round"/><line x1="${cx - 12}" y1="${cy + 5}" x2="${cx + 12}" y2="${cy + 5}" stroke="var(--amber-color)" stroke-width="3" stroke-linecap="round"/>`;
+                } else if (spec.markType === 'triangle') {
+                    markSvg = `<polygon points="${cx},${cy - 14} ${cx + 13},${cy + 10} ${cx - 13},${cy + 10}" fill="none" stroke="var(--amber-color)" stroke-width="2.6" stroke-linejoin="round"/>`;
+                } else if (spec.markType === 'nas') {
+                    markSvg = `<circle cx="${cx}" cy="${cy}" r="18" fill="rgba(34,211,238,0.08)" stroke="var(--accent-color)" stroke-width="1.5"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="11" font-weight="800">NAS</text>`;
+                }
+
+                const shankHole = spec.drilledShank
+                    ? `<circle cx="318" cy="74" r="3.2" fill="var(--amber-color)"/><text x="316" y="54" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">COTTER HOLE</text>`
+                    : `<text x="296" y="54" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="7.5">UNDRILLED SHANK</text>`;
+                const headHole = spec.drilledHead
+                    ? `<circle cx="187" cy="74" r="3" fill="var(--amber-color)"/><text x="187" y="42" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">WIRE HOLE</text>`
+                    : '';
+                profileSvg = `
+                    <rect x="174" y="48" width="26" height="52" rx="2" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>
+                    <line x1="174" y1="61" x2="200" y2="61" stroke="var(--border-strong)" stroke-width="1"/>
+                    <line x1="174" y1="87" x2="200" y2="87" stroke="var(--border-strong)" stroke-width="1"/>
+                    ${headHole}
+                    <rect x="200" y="64" width="76" height="20" fill="rgba(56,189,248,0.08)" stroke="var(--primary-color)" stroke-width="1.6"/>
+                    <rect x="276" y="64" width="54" height="20" fill="rgba(34,211,238,0.12)" stroke="var(--accent-color)" stroke-width="1.6"/>
+                    <line x1="285" y1="64" x2="282" y2="84" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.7"/>
+                    <line x1="294" y1="64" x2="291" y2="84" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.7"/>
+                    <line x1="303" y1="64" x2="300" y2="84" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.7"/>
+                    ${shankHole}
+                    <line x1="200" y1="106" x2="330" y2="106" stroke="var(--primary-color)" stroke-width="1.2"/>
+                    <text x="265" y="121" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+                `;
+            }
+        }
+        // 2. NUTS (Castellated, Nylon Insert, All-Metal High-Temp, Plain/Check)
+        else if (spec.kind === 'nut') {
+            headShape = `
+                <polygon points="88,36 121,55 121,93 88,112 55,93 55,55" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>
+                <circle cx="${cx}" cy="${cy}" r="16" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2"/>
+            `;
+            if (spec.nutStyle === 'castellated') {
+                markSvg = `
+                    <line x1="${cx}" y1="43" x2="${cx}" y2="57" stroke="var(--amber-color)" stroke-width="4"/>
+                    <line x1="${cx}" y1="91" x2="${cx}" y2="105" stroke="var(--amber-color)" stroke-width="4"/>
+                    <line x1="61" y1="59" x2="73" y2="66" stroke="var(--amber-color)" stroke-width="4"/>
+                    <line x1="103" y1="82" x2="115" y2="89" stroke="var(--amber-color)" stroke-width="4"/>
+                    <line x1="115" y1="59" x2="103" y2="66" stroke="var(--amber-color)" stroke-width="4"/>
+                    <line x1="73" y1="82" x2="61" y2="89" stroke="var(--amber-color)" stroke-width="4"/>
+                `;
+            } else if (spec.nutStyle === 'nylon') {
+                markSvg = `<circle cx="${cx}" cy="${cy}" r="22" fill="none" stroke="var(--accent-color)" stroke-width="4.5" stroke-opacity="0.75"/>`;
+            } else if (spec.nutStyle === 'allmetal') {
+                markSvg = `<ellipse cx="${cx}" cy="${cy}" rx="23" ry="18" fill="none" stroke="var(--amber-color)" stroke-width="2.2" stroke-dasharray="5 3"/>`;
+            }
+
+            const nutH = spec.isShear ? 30 : 48;
+            const yTop = 102 - nutH;
+            const collar = spec.nutStyle === 'nylon'
+                ? `<rect x="218" y="${yTop - 12}" width="72" height="12" rx="3" fill="rgba(34,211,238,0.28)" stroke="var(--accent-color)" stroke-width="1.5"/><text x="254" y="${yTop - 18}" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="7.5" font-weight="700">NYLON INSERT (250°F)</text>`
+                : (spec.nutStyle === 'castellated'
+                    ? `<rect x="220" y="${yTop - 12}" width="16" height="12" fill="rgba(56,189,248,0.2)" stroke="var(--primary-color)" stroke-width="1.4"/><rect x="246" y="${yTop - 12}" width="16" height="12" fill="rgba(56,189,248,0.2)" stroke="var(--primary-color)" stroke-width="1.4"/><rect x="272" y="${yTop - 12}" width="16" height="12" fill="rgba(56,189,248,0.2)" stroke="var(--primary-color)" stroke-width="1.4"/><text x="254" y="${yTop - 18}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">COTTER SLOTS</text>`
+                    : (spec.nutStyle === 'allmetal'
+                        ? `<polygon points="222,${yTop} 230,${yTop - 14} 278,${yTop - 14} 286,${yTop}" fill="rgba(245,158,11,0.2)" stroke="var(--amber-color)" stroke-width="1.5"/><text x="254" y="${yTop - 20}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">ALL-METAL LOCK (${spec.temp})</text>`
+                        : `<text x="254" y="${yTop - 10}" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="7.5">NON-LOCKING HEX</text>`));
+
+            profileSvg = `
+                ${collar}
+                <rect x="206" y="${yTop}" width="96" height="${nutH}" rx="2" fill="rgba(56,189,248,0.14)" stroke="var(--primary-color)" stroke-width="1.8"/>
+                <line x1="232" y1="${yTop}" x2="232" y2="102" stroke="var(--border-strong)" stroke-width="1"/>
+                <line x1="276" y1="${yTop}" x2="276" y2="102" stroke="var(--border-strong)" stroke-width="1"/>
+                <text x="254" y="121" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+            `;
+        }
+        // 3. WASHERS (Flat / Large Area)
+        else if (spec.kind === 'washer') {
+            headShape = `
+                <circle cx="${cx}" cy="${cy}" r="36" fill="rgba(56,189,248,0.14)" stroke="var(--primary-color)" stroke-width="2"/>
+                <circle cx="${cx}" cy="${cy}" r="17" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="1.8"/>
+            `;
+            markSvg = `<line x1="${cx - 17}" y1="${cy}" x2="${cx + 17}" y2="${cy}" stroke="var(--amber-color)" stroke-width="1.2" stroke-dasharray="2 2"/>`;
+            const barH = Math.max(8, Math.min(26, Math.round((spec.thickIn || 0.032) * 280)));
+            const barY = 74 - barH / 2;
+            profileSvg = `
+                <text x="254" y="42" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="8">CROSS-SECTION (THICKNESS)</text>
+                <rect x="184" y="${barY}" width="46" height="${barH}" rx="1" fill="rgba(56,189,248,0.22)" stroke="var(--primary-color)" stroke-width="1.6"/>
+                <rect x="278" y="${barY}" width="46" height="${barH}" rx="1" fill="rgba(56,189,248,0.22)" stroke="var(--primary-color)" stroke-width="1.6"/>
+                <line x1="230" y1="${barY}" x2="278" y2="${barY}" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="3 2"/>
+                <line x1="230" y1="${barY + barH}" x2="278" y2="${barY + barH}" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="3 2"/>
+                <text x="254" y="${barY + barH / 2 + 3}" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="8">ID</text>
+                <text x="254" y="114" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="9" font-weight="700">${spec.dimLabel}</text>
+            `;
+        }
+        // 4. SCREWS (Pan, Washer-Head, Truss, 100° CSK)
+        else if (spec.kind === 'screw') {
+            headShape = `<circle cx="${cx}" cy="${cy}" r="33" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>`;
+            markSvg = spec.slotted
+                ? `<rect x="${cx - 24}" y="${cy - 3.5}" width="48" height="7" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="1.5"/>`
+                : `<path d="M ${cx - 4} ${cy - 17} H ${cx + 4} V ${cy - 4} H ${cx + 17} V ${cy + 4} H ${cx + 4} V ${cy + 17} H ${cx - 4} V ${cy + 4} H ${cx - 17} V ${cy - 4} H ${cx - 4} Z" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="1.6"/>`;
+
+            let headProf = '';
+            if (spec.csk) {
+                headProf = `<polygon points="180,46 206,64 206,84 180,102" fill="rgba(56,189,248,0.18)" stroke="var(--primary-color)" stroke-width="1.8"/>`;
+            } else if (spec.washerHead) {
+                headProf = `<rect x="194" y="42" width="10" height="64" rx="1" fill="rgba(34,211,238,0.22)" stroke="var(--accent-color)" stroke-width="1.6"/><rect x="174" y="54" width="20" height="40" rx="3" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>`;
+            } else {
+                headProf = `<path d="M 204 48 L 184 48 Q 174 52 174 74 Q 174 96 184 100 L 204 100 Z" fill="rgba(56,189,248,0.18)" stroke="var(--primary-color)" stroke-width="1.8"/>`;
+            }
+            const lenX = spec.csk ? 180 : 204;
+            profileSvg = `
+                ${headProf}
+                <rect x="204" y="65" width="118" height="18" fill="rgba(34,211,238,0.12)" stroke="var(--accent-color)" stroke-width="1.6"/>
+                <line x1="224" y1="65" x2="221" y2="83" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.6"/>
+                <line x1="244" y1="65" x2="241" y2="83" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.6"/>
+                <line x1="264" y1="65" x2="261" y2="83" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.6"/>
+                <line x1="284" y1="65" x2="281" y2="83" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.6"/>
+                <line x1="304" y1="65" x2="301" y2="83" stroke="var(--accent-color)" stroke-width="1" stroke-opacity="0.6"/>
+                <line x1="${lenX}" y1="108" x2="322" y2="108" stroke="var(--primary-color)" stroke-width="1.3"/>
+                <text x="${(lenX + 322) / 2}" y="122" text-anchor="middle" fill="var(--primary-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+            `;
+        }
+        // 5. SOLID RIVETS, CHERRYMAX & HI-LOK
+        else if (spec.kind === 'rivet' || spec.kind === 'cherrymax' || spec.kind === 'hilok') {
+            headShape = `
+                <circle cx="${cx}" cy="${cy}" r="34" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="2"/>
+                <circle cx="${cx}" cy="${cy}" r="28" fill="none" stroke="var(--border-color)" stroke-width="1"/>
+            `;
+            if (spec.kind === 'cherrymax') {
+                markSvg = `
+                    <circle cx="${cx}" cy="${cy}" r="14" fill="var(--input-bg)" stroke="${spec.oversize ? '#cbd5e1' : 'var(--amber-color)'}" stroke-width="3"/>
+                    <circle cx="${cx}" cy="${cy}" r="5" fill="var(--accent-color)"/>
+                `;
+            } else if (spec.kind === 'hilok') {
+                markSvg = `<polygon points="88,61 99,67.5 99,80.5 88,87 77,80.5 77,67.5" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2"/>`;
+            } else {
+                if (spec.markType === 'plain') markSvg = `<text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="9">PLAIN</text>`;
+                else if (spec.markType === 'dimple') markSvg = `<circle cx="${cx}" cy="${cy}" r="6" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2"/>`;
+                else if (spec.markType === 'dot') markSvg = `<circle cx="${cx}" cy="${cy}" r="5.5" fill="var(--amber-color)"/>`;
+                else if (spec.markType === 'dd') markSvg = `<line x1="${cx - 11}" y1="${cy - 5}" x2="${cx + 11}" y2="${cy - 5}" stroke="var(--amber-color)" stroke-width="3" stroke-linecap="round"/><line x1="${cx - 11}" y1="${cy + 5}" x2="${cx + 11}" y2="${cy + 5}" stroke="var(--amber-color)" stroke-width="3" stroke-linecap="round"/>`;
+                else if (spec.markType === 'cross') markSvg = `<line x1="${cx - 11}" y1="${cy}" x2="${cx + 11}" y2="${cy}" stroke="var(--success-text)" stroke-width="3" stroke-linecap="round"/><line x1="${cx}" y1="${cy - 11}" x2="${cx}" y2="${cy + 11}" stroke="var(--success-text)" stroke-width="3" stroke-linecap="round"/>`;
+                else if (spec.markType === 'monel') markSvg = `<circle cx="${cx - 8}" cy="${cy}" r="4.5" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2"/><circle cx="${cx + 8}" cy="${cy}" r="4.5" fill="var(--input-bg)" stroke="var(--accent-color)" stroke-width="2"/>`;
+            }
+
+            const headProf = spec.countersunk
+                ? `<polygon points="184,48 206,64 206,84 184,100" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>`
+                : `<path d="M 206 50 Q 174 52 174 74 Q 174 96 206 98 Z" fill="rgba(56,189,248,0.16)" stroke="var(--primary-color)" stroke-width="1.8"/>`;
+
+            const extraDetail = spec.kind === 'cherrymax'
+                ? `<rect x="206" y="70" width="128" height="8" fill="rgba(245,158,11,0.35)" stroke="var(--amber-color)" stroke-width="1"/><rect x="206" y="63" width="78" height="22" rx="2" fill="rgba(56,189,248,0.12)" stroke="var(--primary-color)" stroke-width="1.6"/><text x="292" y="54" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">PULL STEM + LOCK COLLAR</text>`
+                : (spec.kind === 'hilok'
+                    ? `<rect x="206" y="65" width="76" height="18" fill="rgba(56,189,248,0.10)" stroke="var(--primary-color)" stroke-width="1.6"/><rect x="282" y="65" width="38" height="18" fill="rgba(34,211,238,0.16)" stroke="var(--accent-color)" stroke-width="1.5"/><rect x="286" y="55" width="22" height="38" rx="2" fill="rgba(245,158,11,0.22)" stroke="var(--amber-color)" stroke-width="1.4"/><text x="297" y="47" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="7.5" font-weight="700">COLLAR</text>`
+                    : `<rect x="206" y="65" width="114" height="18" rx="1" fill="rgba(56,189,248,0.08)" stroke="var(--primary-color)" stroke-width="1.6"/>`);
+
+            const lenStartX = spec.countersunk ? 184 : 206;
+            profileSvg = `
+                ${headProf}
+                ${extraDetail}
+                <line x1="${lenStartX}" y1="108" x2="320" y2="108" stroke="var(--accent-color)" stroke-width="1.3"/>
+                <text x="${(lenStartX + 320) / 2}" y="122" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+            `;
+        }
+        // 6. COTTER PINS
+        else if (spec.kind === 'cotter') {
+            headShape = `
+                <circle cx="${cx}" cy="${cy}" r="22" fill="none" stroke="var(--primary-color)" stroke-width="5"/>
+                <circle cx="${cx}" cy="${cy}" r="12" fill="var(--input-bg)" stroke="var(--border-strong)" stroke-width="1"/>
+            `;
+            markSvg = `<text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="var(--accent-color)" font-family="monospace" font-size="8" font-weight="700">EYE</text>`;
+            profileSvg = `
+                <circle cx="192" cy="74" r="14" fill="none" stroke="var(--primary-color)" stroke-width="3.5"/>
+                <line x1="205" y1="69" x2="324" y2="69" stroke="var(--primary-color)" stroke-width="4" stroke-linecap="round"/>
+                <line x1="205" y1="79" x2="314" y2="79" stroke="var(--accent-color)" stroke-width="4" stroke-linecap="round"/>
+                <line x1="205" y1="106" x2="324" y2="106" stroke="var(--amber-color)" stroke-width="1.3"/>
+                <text x="264" y="120" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="8.5" font-weight="700">${spec.dimLabel}</text>
+            `;
+        }
+
+        markingSvg.innerHTML = `
+            <line x1="152" y1="14" x2="152" y2="136" stroke="var(--border-color)" stroke-width="1" stroke-dasharray="3 3"/>
+            ${headShape}
+            ${markSvg}
+            <text x="${cx}" y="135" text-anchor="middle" fill="var(--text-main)" font-family="monospace" font-size="8.2" font-weight="700">${spec.markShort}</text>
+            ${profileSvg}
+            <text x="255" y="138" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="7.8">${spec.profileNote}</text>
+        `;
+    }
+
+    function renderSpecCells(cells, advisory = '') {
+        specGrid.innerHTML = cells.map(c => `
+            <div class="hw-spec-cell${c.full ? ' full-span' : ''}">
+                <span class="hw-spec-key">${c.k}</span>
+                <span class="hw-spec-val${c.accent ? ' accent' : ''}">${c.v}</span>
+            </div>
+        `).join('');
+
+        if (advisory) {
+            advisoryBox.style.display = 'block';
+            advisoryBox.innerHTML = advisory;
+        } else {
+            advisoryBox.style.display = 'none';
+            advisoryBox.innerHTML = '';
+        }
+    }
+
+    // =========================================================================
+    // MASTER CALLOUT PARSER (20+ AVIATION HARDWARE FAMILIES)
+    // =========================================================================
+    function decodeCallout() {
+        const raw = (calloutInput.value || '').trim().toUpperCase().replace(/\s+/g, '');
+
+        if (!raw) {
+            setHwBadge('STANDBY');
+            renderFastenerSvg(null);
+            specGrid.innerHTML = `<div class="hw-spec-empty">Enter a part number or pick a category chip above to decode specs and head markings.</div>`;
+            advisoryBox.style.display = 'none';
+            return;
+        }
+
+        // --- 1. SOLID RIVETS: MS20470 / MS20426 / MS20435 / MS20442 / MS20455 (and AN470/AN426/AN430/AN442/AN455) ---
+        const rivetMatch = raw.match(/^(MS20470|MS20426|MS20435|MS20442|MS20455|AN470|AN426|AN430|AN442|AN455)(AD|DD|A|D|B|M)-?(\d+)-(\d+(?:\.5)?)$/);
+        if (rivetMatch) {
+            const [, prefix, alloyCode, diaStr, lenStr] = rivetMatch;
+            const diaNum = parseInt(diaStr, 10);
+            const lenNum = parseFloat(lenStr);
+            const alloyInfo = RIVET_ALLOYS[alloyCode];
+            const isCsk = prefix.endsWith('426');
+            const headMap = { '470': 'Universal Head', '426': '100° Countersunk (Flush)', '435': 'Round Head', '430': 'Round Head', '442': 'Flat Head', '455': 'Brazier Head' };
+            const headName = headMap[prefix.slice(-3)] || 'Universal Head';
+            const diaIn = diaNum / 32;
+            const drillInfo = RIVET_DRILLS[diaNum] || { drill: 'Check Chart', cleco: 'N/A' };
+            const minEd = isCsk ? (2.5 * diaIn) : (2.0 * diaIn);
+
+            setHwBadge(`${isCsk ? '100° CSK' : 'SOLID RIVET'} // ${alloyCode}`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'rivet', countersunk: isCsk, markType: alloyInfo.markType,
+                markShort: alloyInfo.mark.toUpperCase(),
+                dimLabel: `L = ${formatFraction(lenNum, 16)}`,
+                profileNote: isCsk ? 'LENGTH INCLUDES HEAD' : 'LENGTH UNDER HEAD'
+            });
+            renderSpecCells([
+                { k: 'Head Style', v: headName, accent: true },
+                { k: 'Alloy & Shear', v: `${alloyInfo.alloy} (${alloyInfo.shear})` },
+                { k: 'Shank Diameter', v: `-${diaNum} | ${formatFraction(diaNum, 32)}`, accent: true },
+                { k: 'Nominal Length', v: `-${lenStr} | ${formatFraction(lenNum, 16)}` },
+                { k: 'Final Drill / Cleco', v: `${drillInfo.drill} / ${drillInfo.cleco}` },
+                { k: 'Edge Distance (Min / 3D)', v: `${minEd.toFixed(3)}" / ${(3 * diaIn).toFixed(3)}"` }
+            ], `<strong>HEAD MARK:</strong> ${alloyInfo.mark}. ${alloyInfo.note}`);
+            return;
+        }
+
+        // --- 2. CHERRYMAX STRUCTURAL BLIND RIVETS (CR3212–3214, CR3222–23, CR3242–44, CR3522–23, CR3552–53) ---
+        const cmMatch = raw.match(/^CR(321[234]|322[23]|324[234]|352[23]|355[23])([A-Z]{0,2})-?(\d)-0?(\d{1,2})$/);
+        if (cmMatch) {
+            const [, series, , diaStr, gripStr] = cmMatch;
+            const info = CHERRYMAX_SERIES[series];
+            const diaNum = parseInt(diaStr, 10);
+            const gripNum = parseInt(gripStr, 10);
+            const drillObj = CHERRYMAX_DRILLS[diaNum] || { nom: 'Check Chart', os: 'Check Chart' };
+            const minGrip = gripNum <= 1 ? '0.025"' : `${((gripNum - 1) / 16).toFixed(3)}"`;
+            const maxGrip = `${(gripNum / 16).toFixed(3)}"`;
+
+            setHwBadge(`CHERRYMAX // ${info.oversize ? '+1/64 O/S' : 'NOMINAL'}`, info.oversize ? 'status-warn' : 'status-ok');
+            renderFastenerSvg({
+                kind: 'cherrymax', countersunk: info.csk, oversize: info.oversize,
+                markShort: info.anvil.toUpperCase(),
+                dimLabel: `GRIP: ${minGrip}–${maxGrip}`,
+                profileNote: `DRILL ${info.oversize ? drillObj.os : drillObj.nom}`
+            });
+            renderSpecCells([
+                { k: 'Head Style', v: info.head, accent: true },
+                { k: 'Shank Diameter', v: `-${diaNum} (${formatFraction(diaNum, 32)})${info.oversize ? ' +1/64" O/S' : ''}`, accent: true },
+                { k: 'Grip Range (-' + gripNum + ')', v: `${minGrip} to ${maxGrip}` },
+                { k: 'Hole Drill Spec', v: info.oversize ? drillObj.os : drillObj.nom },
+                { k: 'Material & Stem', v: info.mat, full: true },
+                { k: 'Anvil ID Color', v: info.anvil, full: true }
+            ], `<strong>CHERRYMAX CHECK:</strong> Verify driving anvil color (${info.anvil}) and confirm locking collar sits flush after stem break.`);
+            return;
+        }
+
+        // --- 3. HI-LOK STRUCTURAL PINS (HL10–13 Ti, HL18–21 Alloy Steel) ---
+        const hlMatch = raw.match(/^HL(10|11|12|13|18|19|20|21)([A-Z]{1,3})?(?:(\d{2,3})-|-)?(\d{1,2})-(\d{1,2})$/);
+        if (hlMatch) {
+            const [, series, fin = '', collar = '', diaStr, gripStr] = hlMatch;
+            const info = HILOK_SERIES[series];
+            const diaNum = parseInt(diaStr, 10);
+            const gripNum = parseInt(gripStr, 10);
+            const finText = HILOK_FINISH[fin] || (fin ? `Finish Code "${fin}"` : 'Standard Finish');
+
+            setHwBadge(`HI-LOK HL${series} // ${info.role.toUpperCase()}`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'hilok', countersunk: info.csk,
+                markShort: `HEX WRENCH RECESS`,
+                dimLabel: `MAX GRIP: ${formatFraction(gripNum, 16)}`,
+                profileNote: `${info.role.toUpperCase()} PIN | -${diaNum} DIA`
+            });
+            renderSpecCells([
+                { k: 'Pin Type & Head', v: info.head, accent: true },
+                { k: 'Material & Spec', v: info.mat },
+                { k: 'Shank Diameter', v: `-${diaNum} | ${formatFraction(diaNum, 32)}`, accent: true },
+                { k: 'Max Grip (-' + gripNum + ')', v: `${formatFraction(gripNum, 16)} (Min ${((gripNum - 1) / 16).toFixed(3)}")` },
+                { k: 'Finish / Lube', v: finText },
+                { k: 'Matched Collar', v: collar ? `HL${collar} (Included)` : 'Select per drawing (e.g., HL70 / HL79)' }
+            ], `<strong>HI-LOK RULE:</strong> Frangible collar shears off at preset torque. Never reuse a removed collar; non-lubed pins require wet sealant or a lubed collar.`);
+            return;
+        }
+
+        // --- 4. CLEVIS BOLTS (SHEAR): AN21–AN36 ---
+        const clevisMatch = raw.match(/^AN(2[1-9]|3[0246])-?(\d+)(A)?$/);
+        if (clevisMatch) {
+            const [, numStr, lenStr, undrilled] = clevisMatch;
+            const num = parseInt(numStr, 10);
+            const lenSixteenths = parseInt(lenStr, 10);
+            const clevisSizes = {
+                21: { frac: '#6 (0.138")', thread: '6-40', t71: null },
+                22: { frac: '#8 (0.164")', thread: '8-36', t71: '8-36' },
+                23: { frac: '3/16"', thread: '10-32', t71: '10-32' },
+                24: { frac: '1/4"',  thread: '1/4-28', t71: '1/4-28' },
+                25: { frac: '5/16"', thread: '5/16-24', t71: '5/16-24' },
+                26: { frac: '3/8"',  thread: '3/8-24', t71: '3/8-24' },
+                27: { frac: '7/16"', thread: '7/16-20', t71: '7/16-20' },
+                28: { frac: '1/2"',  thread: '1/2-20', t71: '1/2-20' },
+                29: { frac: '9/16"', thread: '9/16-18', t71: '9/16-18' },
+                30: { frac: '5/8"',  thread: '5/8-18', t71: '5/8-18' },
+                32: { frac: '3/4"',  thread: '3/4-16', t71: '3/4-16' },
+                34: { frac: '7/8"',  thread: '7/8-14', t71: '7/8-14' },
+                36: { frac: '1"',    thread: '1-14',   t71: '1-14' }
+            };
+            const sz = clevisSizes[num];
+            setHwBadge(`AN${num} CLEVIS // SHEAR ONLY`, 'status-warn');
+            renderFastenerSvg({
+                kind: 'bolt', boltStyle: 'clevis', drilledShank: !undrilled,
+                markShort: 'SLOTTED BRAZIER',
+                dimLabel: `DASH -${lenSixteenths}: ${formatFraction(lenSixteenths, 16)}`,
+                profileNote: `SHEAR BOLT | ${sz.thread} UNF`
+            });
+            renderSpecCells([
+                { k: 'Fastener Type', v: 'Clevis Bolt (Shear Applications Only)', accent: true },
+                { k: 'Diameter & Thread', v: `${sz.frac} (${sz.thread} UNF)`, accent: true },
+                { k: 'Nominal Dash Length', v: `-${lenSixteenths} | ${formatFraction(lenSixteenths, 16)}` },
+                { k: 'Material', v: 'Cad-Plated Alloy Steel (4130/8740)' },
+                { k: 'Shank Drilling', v: undrilled ? 'Undrilled (A) — Self-Locking Shear Nut' : 'Drilled — AN320 Shear Castle Nut + Cotter' },
+                { k: 'Head Style', v: 'Slotted / Recessed Brazier Head' }
+            ], `<strong>SHEAR-ONLY WARNING:</strong> Clevis bolts carry shear loads only (control linkages, hinges) — never install in tension. Torque set to Shear Nut range below.`);
+            if (sz.t71) {
+                syncTorqueDropdown('fine', sz.t71);
+                nutSelect.value = 'shear';
+                updateTorqueReadout();
+            }
+            return;
+        }
+
+        // --- 5. INTERNAL WRENCHING BOLTS: MS20004–MS20024 ---
+        const iwMatch = raw.match(/^MS200(0[4-9]|1[02468]|2[024])(H)?-?(\d+)$/);
+        if (iwMatch) {
+            const [, diaStr, headH, gripStr] = iwMatch;
+            const diaCode = parseInt(diaStr, 10);
+            const gripSixteenths = parseInt(gripStr, 10);
+            const diaInfo = AN_DIAMETERS[diaCode] || { frac: `${diaCode}/16"`, thread: `${diaCode}/16 UNF`, socket: 'Check Spec' };
+
+            setHwBadge(`MS200${diaStr} // 160 KSI SOCKET`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'bolt', boltStyle: 'socket', drilledHead: Boolean(headH),
+                markShort: `HEX SOCKET ${diaInfo.socket}`,
+                dimLabel: `GRIP: ${formatFraction(gripSixteenths, 16)}`,
+                profileNote: `USE MS20002 COUNTERSUNK WASHER`
+            });
+            renderSpecCells([
+                { k: 'Fastener Type', v: 'High-Strength Internal Wrenching Bolt', accent: true },
+                { k: 'Diameter & Thread', v: `${diaInfo.frac} (${diaInfo.thread} UNF)`, accent: true },
+                { k: 'Exact Grip Length', v: `-${gripSixteenths} | ${formatFraction(gripSixteenths, 16)}`, accent: true },
+                { k: 'Strength / Material', v: '160 ksi Min Tensile | Cad Alloy Steel' },
+                { k: 'Hex Key / Head', v: `${diaInfo.socket} Allen | ${headH ? 'Drilled Head (H)' : 'Undrilled Head'}` },
+                { k: 'Required Washer', v: `MS20002C${diaCode} (Countersunk under head)` }
+            ], `<strong>UNDER-HEAD FILLET WARNING:</strong> Always install an MS20002C countersunk washer (chamfer facing head) to clear the large head-to-shank fillet radius.`);
+            if (AN_DIAMETERS[diaCode]) {
+                syncTorqueDropdown('fine', diaInfo.thread);
+                nutSelect.value = 'tension';
+                updateTorqueReadout();
+            }
+            return;
+        }
+
+        // --- 6. CLOSE-TOLERANCE HEX BOLTS: AN173–AN186 ---
+        const ctMatch = raw.match(/^AN(17[3-9]|18[0-6])(C|DD|H|CH|DDH)?-?(\d+)(A)?$/);
+        if (ctMatch) {
+            const [, numStr, matStr = '', lenStr, undrilled] = ctMatch;
+            const diaCode = parseInt(numStr, 10) - 170;
+            const diaInfo = AN_DIAMETERS[diaCode];
+            const lenInfo = decodeAnLength(lenStr);
+            if (!diaInfo || !lenInfo || lenInfo.invalid) {
+                setHwBadge('CHECK DASH CODE', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `AN${numStr}-${lenStr} has an invalid diameter or length dash (AN bolts skip -8 and -9).`, full: true }]);
+                return;
+            }
+            const drilledHead = matStr.includes('H');
+            const isCres = matStr.includes('C');
+            const isAl = matStr.includes('DD');
+            const matText = isAl ? '2024-T4 Aluminum' : (isCres ? 'CRES Stainless Steel' : 'Cad-Plated Alloy Steel (8740)');
+
+            setHwBadge(`CLOSE-TOL // ${diaInfo.thread}`, 'status-warn');
+            renderFastenerSvg({
+                kind: 'bolt', markType: 'triangle', markShort: 'RAISED TRIANGLE',
+                drilledHead, drilledShank: !undrilled,
+                dimLabel: `NOM L: ${lenInfo.text}`, profileNote: `WRENCH ${diaInfo.wrench} | GROUND SHANK`
+            });
+            renderSpecCells([
+                { k: 'Fastener Type', v: 'Close-Tolerance Hex Bolt', accent: true },
+                { k: 'Diameter & Thread', v: `${diaInfo.frac} (${diaInfo.thread} UNF)`, accent: true },
+                { k: 'Nominal Length', v: `Dash -${lenStr} | ${lenInfo.text}` },
+                { k: 'Material', v: matText },
+                { k: 'Shank / Head', v: `${undrilled ? 'Undrilled Shank' : 'Drilled Shank'} | ${drilledHead ? 'Drilled Head' : 'Solid Head'}` },
+                { k: 'Wrench Size', v: `${diaInfo.wrench} Hex` }
+            ], `<strong>CLOSE-TOLERANCE (AC 43.13-1B 7-44):</strong> Interference-fit ground shank for severe load reversal/vibration. Verify reamed hole; never substitute standard AN bolts.`);
+            if (!isAl) syncTorqueDropdown('fine', diaInfo.thread);
+            return;
+        }
+
+        // --- 7. STANDARD AIRFRAME HEX BOLTS: AN3–AN20 & NASM3–NASM20 ---
+        const anMatch = raw.match(/^(?:AN|NASM)(\d{1,2})(C|DD|H|CH|DDH)?-?(\d+)(A)?$/);
+        if (anMatch) {
+            const [, diaStr, matStr = '', lenStr, undrilled] = anMatch;
+            const diaCode = parseInt(diaStr, 10);
+            const diaInfo = AN_DIAMETERS[diaCode];
+            const lenInfo = decodeAnLength(lenStr);
+            if (!diaInfo || !lenInfo || lenInfo.invalid) {
+                setHwBadge('INVALID AN CODE', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Valid AN3–AN20 sizes skip odd diameters above AN10 and skip length dashes -8 and -9.`, full: true }]);
+                return;
+            }
+            const drilledHead = matStr.includes('H');
+            const isCres = matStr.includes('C');
+            const isAl = matStr.includes('DD');
+            let matText = 'Cad-Plated Alloy Steel (8740/4037)', markType = 'star', markShort = 'ASTERISK / X';
+            if (isCres) { matText = 'CRES (Corrosion-Resistant Steel)'; markType = 'dash'; markShort = 'SINGLE DASH (-)'; }
+            else if (isAl) { matText = '2024-T4 Aluminum Alloy'; markType = 'dd'; markShort = 'TWO DASHES (=)'; }
+
+            setHwBadge(`AN${diaCode} // ${diaInfo.thread} UNF`, isAl ? 'status-warn' : 'status-ok');
+            renderFastenerSvg({
+                kind: 'bolt', markType, markShort, drilledHead, drilledShank: !undrilled,
+                dimLabel: `NOM L: ${lenInfo.text}`, profileNote: `WRENCH ${diaInfo.wrench} | CONSULT GRIP CHART`
+            });
+            const advisory = isAl
+                ? `<strong>ALUMINUM BOLT CAUTION (AC 43.13-1B 7-41):</strong> Do NOT apply steel Table 7-1 torque values to DD aluminum bolts. Sizes below AN4 are prohibited in primary structures.`
+                : `<strong>LENGTH NOTE:</strong> AN dash numbers give approximate overall shank length under head — verify unthreaded grip so threads do not bear shear loads.`;
+            renderSpecCells([
+                { k: 'Fastener Type', v: 'Standard Aircraft Hex Bolt', accent: true },
+                { k: 'Diameter & Thread', v: `${diaInfo.frac} (${diaInfo.thread} UNF)`, accent: true },
+                { k: 'Nominal Length', v: `Dash -${lenStr} | ${lenInfo.text}` },
+                { k: 'Material', v: matText },
+                { k: 'Shank Drilling', v: undrilled ? 'Undrilled (Self-Locking Nut)' : 'Drilled (Castellated + Cotter)' },
+                { k: 'Head / Wrench', v: `${drilledHead ? 'Drilled Head (Safety Wire)' : 'Solid Hex'} | ${diaInfo.wrench}` }
+            ], advisory);
+            if (!isAl) syncTorqueDropdown('fine', diaInfo.thread);
+            return;
+        }
+
+        // --- 8. NAS HIGH-STRENGTH HEX BOLTS: NAS6603–20, NAS6203–20, NAS1103–20, NAS1303–20 ---
+        const nasMatch = raw.match(/^NAS(66|62|11|13)(\d{2})(C)?(H)?-?(\d+)(D)?$/);
+        if (nasMatch) {
+            const [, series, diaStr, matC, headH, gripStr, shankD] = nasMatch;
+            const diaCode = parseInt(diaStr, 10);
+            const gripSixteenths = parseInt(gripStr, 10);
+            const diaInfo = AN_DIAMETERS[diaCode];
+            if (!diaInfo || isNaN(gripSixteenths) || gripSixteenths < 1) {
+                setHwBadge('CHECK NAS CODE', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Check NAS diameter code (03–20) and grip dash (in 1/16" increments).`, full: true }]);
+                return;
+            }
+            const seriesNames = {
+                '66': { label: 'NAS6600 Full-Thread Tension Bolt', isShear: false },
+                '62': { label: 'NAS6200 Short-Thread Shear Bolt',  isShear: true  },
+                '11': { label: 'NAS1100 Close-Tol Shear Bolt',     isShear: true  },
+                '13': { label: 'NAS1300 Close-Tol Shear/Tens Bolt',isShear: false }
+            };
+            const sInfo = seriesNames[series];
+            setHwBadge(`NAS${series}${diaStr} // ${sInfo.isShear ? 'SHEAR' : 'TENSION'}`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'bolt', markType: 'nas', markShort: 'RECESSED NAS HEX',
+                drilledHead: Boolean(headH), drilledShank: Boolean(shankD),
+                dimLabel: `GRIP: ${formatFraction(gripSixteenths, 16)}`,
+                profileNote: `160 KSI | CLOSE-TOLERANCE`
+            });
+            renderSpecCells([
+                { k: 'Fastener Type', v: sInfo.label, accent: true },
+                { k: 'Diameter & Thread', v: `${diaInfo.frac} (${diaInfo.thread} UNJF)`, accent: true },
+                { k: 'Exact Grip Length', v: `-${gripSixteenths} | ${formatFraction(gripSixteenths, 16)}`, accent: true },
+                { k: 'Material', v: matC ? 'A286 Corrosion-Resistant Steel' : '160 ksi Cad-Plated Alloy Steel' },
+                { k: 'Shank Drilling', v: shankD ? 'Drilled Shank (D)' : 'Undrilled Shank (Default)' },
+                { k: 'Head / Wrench', v: `${headH ? 'Drilled Head (H)' : 'Solid Hex'} | ${diaInfo.wrench}` }
+            ], `<strong>NAS GRIP RULE:</strong> Dash number specifies exact unthreaded grip length in 1/16" increments. Confirm high-strength torque in the OEM AMM/SRM.`);
+            syncTorqueDropdown('fine', diaInfo.thread);
+            nutSelect.value = sInfo.isShear ? 'shear' : 'tension';
+            updateTorqueReadout();
+            return;
+        }
+
+        // --- 9. CASTELLATED, PLAIN & CHECK NUTS: AN310, AN320, AN315, AN316 ---
+        const anNutMatch = raw.match(/^AN(310|320|315|316)(C|D|DD)?-?(\d{1,2})(R|L)?$/);
+        if (anNutMatch) {
+            const [, num, mat = '', szStr, hand = ''] = anNutMatch;
+            const sz = MS_NUT_SIZES[szStr];
+            if (!sz) {
+                setHwBadge('CHECK NUT SIZE', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Valid AN${num} sizes run from -3 (10-32) through -20 (1-1/4-12).`, full: true }]);
+                return;
+            }
+            const isCast = num === '310' || num === '320';
+            const isShear = num === '320';
+            const names = { '310': 'Castellated Tension Nut', '320': 'Castellated Shear Nut', '315': 'Plain Hex Airframe Nut', '316': 'Hex Check / Jam Nut' };
+            const matText = mat === 'C' ? 'CRES Stainless Steel' : (mat.includes('D') ? '2024 Aluminum Alloy' : 'Cad-Plated Alloy Steel');
+
+            setHwBadge(`AN${num}-${szStr} // ${isShear ? 'SHEAR' : 'TENSION'}`, isCast ? 'status-ok' : 'status-warn');
+            renderFastenerSvg({
+                kind: 'nut', nutStyle: isCast ? 'castellated' : 'plain', isShear,
+                markShort: isCast ? 'CASTELLATED SLOTS' : 'PLAIN HEX NUT',
+                dimLabel: `${sz.thread} UNF`, profileNote: hand === 'L' ? 'LEFT-HAND THREAD' : 'RIGHT-HAND THREAD'
+            });
+            renderSpecCells([
+                { k: 'Nut Type', v: names[num], accent: true },
+                { k: 'Thread Size', v: `${sz.thread} UNF (${sz.frac})`, accent: true },
+                { k: 'Material', v: matText },
+                { k: 'Locking Method', v: isCast ? 'Cotter Pin (Use Drilled-Shank Bolt)' : 'Non-Locking (Requires Jam / Lockwasher)' },
+                { k: 'Temp Rating', v: 'All-Metal (Unlimited Airframe Temp)' },
+                { k: 'Thread Hand', v: hand === 'L' ? 'Left-Hand (L)' : 'Right-Hand (Standard)' }
+            ], isCast
+                ? `<strong>CASTLE NUT RULE:</strong> Never back a castle nut off to align the cotter hole. Tighten within the Table 7-1 range (up to Max Allowable if needed) or swap washer thickness.`
+                : `<strong>NON-LOCKING NUT:</strong> AN315/AN316 require a secondary locking method (jam nut or lockwasher) in vibration areas.`);
+            if (sz.t71 && !mat.includes('D')) {
+                syncTorqueDropdown('fine', sz.t71);
+                nutSelect.value = isShear ? 'shear' : 'tension';
+                updateTorqueReadout();
+            }
+            return;
+        }
+
+        // --- 10. SELF-LOCKING NUTS: MS21044/AN365 (Nylon Tens), MS21083/AN364 (Nylon Shear), MS21042/43/45/46 (All-Metal) ---
+        const lockNutMatch = raw.match(/^(MS21044|MS21083|MS21042|MS21043|MS21045|MS21046|MS20365|MS20364|AN365|AN364|AN363)-?(N|C|D|L)?-?(\d{1,4})(E)?$/);
+        if (lockNutMatch) {
+            const [, prefix, mat = '', rawSz] = lockNutMatch;
+            const normSz = LEGACY_NUT_SIZES[rawSz] || rawSz;
+            const sz = MS_NUT_SIZES[normSz];
+            if (!sz) {
+                setHwBadge('CHECK NUT SIZE', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Use size codes like 06, 08, 3, 4, 5, 6 (or legacy 1032, 428) with ${prefix}.`, full: true }]);
+                return;
+            }
+            const isNylon = ['MS21044', 'MS21083', 'MS20365', 'MS20364', 'AN365', 'AN364'].includes(prefix);
+            const isShear = ['MS21083', 'MS20364', 'AN364'].includes(prefix);
+            const is800F = prefix === 'MS21043' || prefix === 'MS21046' || (!isNylon && mat === 'C');
+            const tempLimit = isNylon ? '250°F Max' : (is800F ? '800°F Max' : '450°F Max');
+            const nutDesc = isNylon
+                ? (isShear ? 'Nylon-Insert Shear Locknut' : 'Nylon-Insert Tension Locknut')
+                : (prefix === 'MS21042' || prefix === 'MS21043' ? 'Reduced-Hex All-Metal Locknut' : 'Standard-Hex All-Metal Locknut');
+            const matText = (mat === 'C' || is800F) ? 'CRES Stainless (Silver-Plated if 21043)' : (mat === 'D' ? '2024 Aluminum Alloy' : 'Cad-Plated Alloy Steel');
+
+            setHwBadge(`${prefix} // ${tempLimit.toUpperCase()}`, isNylon ? 'status-warn' : 'status-ok');
+            renderFastenerSvg({
+                kind: 'nut', nutStyle: isNylon ? 'nylon' : 'allmetal', isShear, temp: tempLimit,
+                markShort: isNylon ? 'NYLON LOCK RING' : 'CRIMPED ALL-METAL',
+                dimLabel: `${sz.thread} ${sz.series.toUpperCase()}`,
+                profileNote: `${isShear ? 'THIN SHEAR' : 'FULL TENSION'} | ${tempLimit}`
+            });
+            renderSpecCells([
+                { k: 'Locknut Type', v: nutDesc, accent: true },
+                { k: 'Thread Size', v: `${sz.thread} (${sz.frac})`, accent: true },
+                { k: 'Max Service Temp', v: tempLimit, accent: true },
+                { k: 'Material', v: matText },
+                { k: 'Load Rating', v: isShear ? 'Shear Only (Low Profile)' : 'Tension & Shear' },
+                { k: 'Cross-Reference', v: isNylon ? (isShear ? 'MS21083 / AN364 / MS20364' : 'MS21044 / AN365 / MS20365') : (prefix === 'AN363' ? 'Superseded by MS21045' : 'All-Metal Prevailing Torque') }
+            ], isNylon
+                ? `<strong>250°F TEMP LIMIT (AC 43.13-1B 7-64):</strong> Never install nylon-insert locknuts on engine firewalls, exhaust, or >250°F zones — use MS21042/43/45 instead. Never use on rotating joints.`
+                : `<strong>PREVAILING TORQUE RULE:</strong> Measure run-on drag before seating and add to Table 7-1 dry torque below. Replace if nut turns freely by hand.`);
+            if (sz.t71 && mat !== 'D') {
+                syncTorqueDropdown(sz.series, sz.t71);
+                nutSelect.value = isShear ? 'shear' : 'tension';
+                updateTorqueReadout();
+            }
+            return;
+        }
+
+        // --- 11. NAS1149 FLAT WASHERS ---
+        const nasWMatch = raw.match(/^NAS1149([FCDEGB])(N\d|\d{2})(\d{2})([PRKJBH])?$/);
+        if (nasWMatch) {
+            const [, matCode, szCode, thkCode, finCode = ''] = nasWMatch;
+            const matInfo = NAS1149_MATS[matCode];
+            const szInfo = NAS1149_SIZES[szCode];
+            const thkIn = parseInt(thkCode, 10) / 1000;
+            if (!matInfo || !szInfo) {
+                setHwBadge('CHECK NAS1149', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Format: NAS1149 + Mat (F/C/D/E/G/B) + Size (N4–N8, 03–16) + Thickness (16/32/63/90) + Finish (P/R/K/J/H).`, full: true }]);
+                return;
+            }
+            const isLight = (thkCode === '16' && szCode.startsWith('N')) || (thkCode === '32' && !szCode.startsWith('N'));
+            const anEquiv = `AN960${matInfo.anCode ? matInfo.anCode : '-'}${szInfo.an}${isLight ? 'L' : ''}`;
+            const finText = NAS1149_FINISH[finCode] || 'Standard Finish';
+
+            setHwBadge(`NAS1149 // ${thkIn.toFixed(3)}" THK`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'washer', thickIn: thkIn,
+                markShort: `ID ${szInfo.id} / OD ${szInfo.od}`,
+                dimLabel: `THICKNESS: ${thkIn.toFixed(3)}"`,
+                profileNote: `REPLACES ${anEquiv}`
+            });
+            renderSpecCells([
+                { k: 'Fits Fastener', v: szInfo.fit, accent: true },
+                { k: 'Thickness', v: `${thkIn.toFixed(3)}" (${isLight ? 'Thin / Light' : 'Standard'})`, accent: true },
+                { k: 'ID × OD (Nominal)', v: `${szInfo.id} ID × ${szInfo.od} OD` },
+                { k: 'Material', v: matInfo.name },
+                { k: 'Surface Finish', v: finText },
+                { k: 'Legacy Equivalent', v: anEquiv, accent: true }
+            ], `<strong>STACKING TIP:</strong> Use NAS1149 washers under the nut (and head if needed) to prevent galling and dial grip length so 1–3 threads protrude cleanly.`);
+            return;
+        }
+
+        // --- 12. AN960 & AN970 FLAT WASHERS ---
+        const anWMatch = raw.match(/^AN(960|970)(C|D|PD|B)?-?(\d{1,4})(L)?$/);
+        if (anWMatch) {
+            const [, num, mat = '', szCode, isLight] = anWMatch;
+            if (num === '970') {
+                const diaCode = parseInt(szCode, 10);
+                const diaInfo = AN_DIAMETERS[diaCode];
+                if (!diaInfo) {
+                    setHwBadge('CHECK AN970', 'status-err');
+                    renderFastenerSvg(null);
+                    return;
+                }
+                setHwBadge(`AN970-${diaCode} // LARGE AREA`, 'status-ok');
+                renderFastenerSvg({
+                    kind: 'washer', thickIn: 0.063,
+                    markShort: `WIDE BEARING OD`,
+                    dimLabel: `FOR ${diaInfo.frac} BOLT`,
+                    profileNote: `WOOD / COMPOSITE LOAD SPREADER`
+                });
+                renderSpecCells([
+                    { k: 'Washer Type', v: 'AN970 Large-Area Flat Washer', accent: true },
+                    { k: 'Fits Bolt Size', v: `AN${diaCode} (${diaInfo.frac})`, accent: true },
+                    { k: 'Material', v: mat === 'C' ? 'CRES Stainless' : 'Cad-Plated Carbon Steel' },
+                    { k: 'Primary Use', v: 'Spreads clamp load on wood spars & composite laminates', full: true }
+                ]);
+                return;
+            }
+            const szInfo = AN960_SIZES[szCode];
+            if (!szInfo) {
+                setHwBadge('CHECK AN960', 'status-err');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Parse Note', v: `Use AN960 sizes like -4, -6, -8, -10, -416, -516, -616, -816 (optional L for thin).`, full: true }]);
+                return;
+            }
+            const thkCode = isLight ? szInfo.thinT : szInfo.stdT;
+            const thkIn = parseInt(thkCode, 10) / 1000;
+            const nasMat = mat === 'C' ? 'C' : (mat.includes('D') ? 'D' : (mat === 'B' ? 'B' : 'F'));
+            const nasFin = nasMat === 'C' ? 'R' : (nasMat === 'D' ? (mat === 'PD' ? 'K' : 'J') : (nasMat === 'B' ? 'H' : 'P'));
+            const nasEquiv = `NAS1149${nasMat}${szInfo.nasSize}${thkCode}${nasFin}`;
+
+            setHwBadge(`AN960 // ${isLight ? 'THIN (L)' : 'STANDARD'}`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'washer', thickIn: thkIn,
+                markShort: `ID ${szInfo.id} / OD ${szInfo.od}`,
+                dimLabel: `THICKNESS: ${thkIn.toFixed(3)}"`,
+                profileNote: `MODERN SPEC: ${nasEquiv}`
+            });
+            renderSpecCells([
+                { k: 'Fits Fastener', v: szInfo.fit, accent: true },
+                { k: 'Thickness', v: `${thkIn.toFixed(3)}" (${isLight ? 'Light / Thin' : 'Standard'})`, accent: true },
+                { k: 'ID × OD (Nominal)', v: `${szInfo.id} ID × ${szInfo.od} OD` },
+                { k: 'Material', v: NAS1149_MATS[nasMat].name },
+                { k: 'Modern Equivalent', v: nasEquiv, accent: true },
+                { k: 'Spec Status', v: 'Superseded by NAS1149 (Direct Drop-In)' }
+            ], `<strong>CROSS-REFERENCE:</strong> AN960 was superseded by <strong>${nasEquiv}</strong> (identical ID, OD, and thickness).`);
+            return;
+        }
+
+        // --- 13. STRUCTURAL & MACHINE SCREWS: MS27039, AN525, AN526, AN507, AN509 ---
+        const ms27Match = raw.match(/^MS27039(C)?-(08|1|4)-?(\d{2})$/);
+        if (ms27Match) {
+            const [, isCres, diaCode, lenStr] = ms27Match;
+            const len16 = parseInt(lenStr, 10);
+            const diaMap = { '08': { thread: '8-32', series: 'coarse', t71: '8-32' }, '1': { thread: '10-32', series: 'fine', t71: '10-32' }, '4': { thread: '1/4-28', series: 'fine', t71: '1/4-28' } };
+            const dInfo = diaMap[diaCode];
+            setHwBadge(`MS27039 // STRUCTURAL`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'screw', csk: false, slotted: false,
+                markShort: 'PHILLIPS CROSS RECESS',
+                dimLabel: `NOM L: ${formatFraction(len16, 16)}`,
+                profileNote: `125 KSI PAN HEAD | ${dInfo.thread}`
+            });
+            renderSpecCells([
+                { k: 'Screw Type', v: 'MS27039 Pan-Head Structural Screw', accent: true },
+                { k: 'Thread Size', v: `${dInfo.thread} ${dInfo.series.toUpperCase()}`, accent: true },
+                { k: 'Nominal Length', v: `-${lenStr} | ${formatFraction(len16, 16)}` },
+                { k: 'Material', v: isCres ? 'CRES Stainless Steel' : '125 ksi Cad-Plated Alloy Steel' },
+                { k: 'Drive Style', v: 'Cross-Recess (Phillips Type I)' },
+                { k: 'Legacy Equiv.', v: 'Replaces NAS220 / NAS221' }
+            ], `<strong>STRUCTURAL SCREW:</strong> Heat-treated to 125 ksi tensile (equivalent to AN bolt alloy steel) with an unthreaded shear grip.`);
+            syncTorqueDropdown(dInfo.series, dInfo.t71);
+            return;
+        }
+
+        const anScrewMatch = raw.match(/^AN(525|526|507|509)(C)?-?(440|632|832|1032|416|516|616|8|10|428)(R)?-?(\d{1,2})$/);
+        if (anScrewMatch) {
+            const [, num, isCres, szCode, isRecess, lenStr] = anScrewMatch;
+            const len16 = parseInt(lenStr, 10);
+            const szMap = {
+                '440':  { t: '4-40 UNC',   s: 'coarse', t71: null },
+                '632':  { t: '6-32 UNC',   s: 'coarse', t71: null },
+                '832':  { t: '8-32 UNC',   s: 'coarse', t71: '8-32' },
+                '8':    { t: '8-32 UNC',   s: 'coarse', t71: '8-32' },
+                '1032': { t: '10-32 UNF',  s: 'fine',   t71: '10-32' },
+                '10':   { t: '10-32 UNF',  s: 'fine',   t71: '10-32' },
+                '416':  { t: '1/4-28 UNF', s: 'fine',   t71: '1/4-28' },
+                '428':  { t: '1/4-28 UNF', s: 'fine',   t71: '1/4-28' },
+                '516':  { t: '5/16-24 UNF',s: 'fine',   t71: '5/16-24' },
+                '616':  { t: '3/8-24 UNF', s: 'fine',   t71: '3/8-24' }
+            };
+            const sInfo = szMap[szCode];
+            const meta = {
+                '525': { name: 'Washer-Head Structural Screw', csk: false, washerHead: true,  note: 'Integral washer head; structural 125 ksi alloy steel.' },
+                '526': { name: 'Truss-Head Machine Screw',     csk: false, washerHead: false, note: 'Low-profile wide head for non-structural cowls/fairings (MS35206/07).' },
+                '507': { name: '100° Flat CSK Machine Screw',  csk: true,  washerHead: false, note: 'Non-structural flush screw (superseded by MS24693).' },
+                '509': { name: '100° Flat CSK Structural Screw',csk: true, washerHead: false, note: 'Structural 125 ksi flush screw (superseded by MS24694).' }
+            }[num];
+
+            setHwBadge(`AN${num} // ${meta.csk ? '100° FLUSH' : 'PROTRUDING'}`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'screw', csk: meta.csk, washerHead: meta.washerHead, slotted: !isRecess && num !== '509',
+                markShort: (isRecess || num === '509') ? 'PHILLIPS RECESS (R)' : 'SLOTTED DRIVE',
+                dimLabel: `L = ${formatFraction(len16, 16)}`,
+                profileNote: meta.csk ? 'LENGTH INCLUDES HEAD' : 'LENGTH UNDER HEAD'
+            });
+            renderSpecCells([
+                { k: 'Screw Type', v: meta.name, accent: true },
+                { k: 'Thread Size', v: sInfo.t, accent: true },
+                { k: 'Nominal Length', v: `-${lenStr} | ${formatFraction(len16, 16)}` },
+                { k: 'Material', v: isCres ? 'CRES Stainless Steel' : 'Cad-Plated Steel' },
+                { k: 'Drive Type', v: (isRecess || num === '509') ? 'Cross-Recess / Phillips (R)' : 'Slotted' },
+                { k: 'Classification', v: (num === '525' || num === '509') ? 'Structural (125 ksi)' : 'General Machine Screw' }
+            ], `<strong>SPEC NOTE:</strong> ${meta.note}`);
+            if (sInfo.t71) syncTorqueDropdown(sInfo.s, sInfo.t71);
+            return;
+        }
+
+        // --- 14. COTTER PINS: AN380, AN381 & MS24665 ---
+        const anCotter = raw.match(/^AN(380|381)-?(\d+)-(\d+)$/);
+        if (anCotter) {
+            const [, num, diaStr, lenStr] = anCotter;
+            const dia32 = parseInt(diaStr, 10);
+            const lenUnits = parseInt(lenStr, 10);
+            const isCres = num === '381';
+            const lenDen = isCres ? 16 : 4; // AN380 = 1/4" steps; AN381 = 1/16" steps
+            const boltFit = dia32 === 2 ? 'AN3, AN4, AN5' : (dia32 === 3 ? 'AN6, AN7, AN8' : (dia32 === 4 ? 'AN9, AN10, AN12' : 'Check Bolt Hole'));
+
+            setHwBadge(`AN${num} // COTTER PIN`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'cotter',
+                markShort: `DIA ${formatFraction(dia32, 32)}`,
+                dimLabel: `L = ${formatFraction(lenUnits, lenDen)}`,
+                profileNote: `FITS ${boltFit}`
+            });
+            renderSpecCells([
+                { k: 'Pin Standard', v: `AN${num} Split Cotter Pin (Superseded by MS24665)`, accent: true },
+                { k: 'Nominal Diameter', v: `${formatFraction(dia32, 32)}`, accent: true },
+                { k: 'Nominal Length', v: `${formatFraction(lenUnits, lenDen)} (${isCres ? '1/16" steps' : '1/4" steps'})` },
+                { k: 'Material', v: isCres ? 'CRES Stainless Steel' : 'Cad-Plated Carbon Steel' },
+                { k: 'Typical Bolt Match', v: boltFit, full: true }
+            ], `<strong>ONE-TIME USE (AC 43.13-1B):</strong> Never reuse a cotter pin. Trim prongs cleanly and bend per AC 43.13-1B Fig. 7-3 so prongs cannot snag.`);
+            return;
+        }
+
+        const msCotter = raw.match(/^MS24665-(\d+)$/);
+        if (msCotter) {
+            const info = MS24665_MAP[msCotter[1]];
+            if (!info) {
+                setHwBadge('MS24665 DASH', 'status-warn');
+                renderFastenerSvg(null);
+                renderSpecCells([{ k: 'Lookup Note', v: `MS24665-${msCotter[1]} isn't in the quick stock list — try common sizes (-132, -134, -136, -151, -283, -285, -353) or enter its AN380/AN381 equivalent.`, full: true }]);
+                return;
+            }
+            setHwBadge(`MS24665-${msCotter[1]} // COTTER`, 'status-ok');
+            renderFastenerSvg({
+                kind: 'cotter',
+                markShort: `DIA ${formatFraction(info.dia, 32)}`,
+                dimLabel: `L = ${formatFraction(info.len, 4)}`,
+                profileNote: `REPLACES ${info.an}`
+            });
+            renderSpecCells([
+                { k: 'Pin Standard', v: 'MS24665 Split Cotter Pin', accent: true },
+                { k: 'Diameter × Length', v: `${formatFraction(info.dia, 32)} × ${formatFraction(info.len, 4)}`, accent: true },
+                { k: 'Material', v: info.mat },
+                { k: 'Legacy AN Equiv.', v: info.an },
+                { k: 'Typical Bolt Match', v: info.bolts, full: true }
+            ], `<strong>ONE-TIME USE (AC 43.13-1B):</strong> Never reuse a cotter pin. Verify snug fit inside drilled bolt shank.`);
+            return;
+        }
+
+        // --- UNRECOGNIZED FORMAT ---
+        setHwBadge('UNRECOGNIZED', 'status-err');
+        renderFastenerSvg(null);
+        renderSpecCells([
+            { k: 'Bolts', v: 'AN3–20 • AN173–186 • AN21–36 • MS20004–24 • NAS6603/6203/1103/1303', full: true },
+            { k: 'Nuts & Washers', v: 'AN310/320/315/316 • MS21044/83/42/43/45/46 • AN365/364 • NAS1149 • AN960/970', full: true },
+            { k: 'Screws, Rivets & Pins', v: 'MS27039 • AN525/526/507/509 • MS20470/426 • CR3212–3553 • HL10–21 • AN380/381 • MS24665', full: true }
+        ]);
+        advisoryBox.style.display = 'none';
+    }
+
+    // --- TABLE 7-1 TORQUE SOLVER ---
+    function populateTorqueSizes(preserveValue = null) {
+        const list = TABLE_7_1[seriesSelect.value] || TABLE_7_1.fine;
+        sizeSelect.innerHTML = list.map(row => {
+            const label = row.an ? `${row.size} (${row.an})` : row.size;
+            return `<option value="${row.size}">${label}</option>`;
+        }).join('');
+        if (preserveValue && list.some(r => r.size === preserveValue)) {
+            sizeSelect.value = preserveValue;
+        }
+        updateTorqueReadout();
+    }
+
+    function syncTorqueDropdown(series, threadSize) {
+        seriesSelect.value = series;
+        populateTorqueSizes(threadSize);
+    }
+
+    function updateTorqueReadout() {
+        const list = TABLE_7_1[seriesSelect.value] || TABLE_7_1.fine;
+        const row = list.find(r => r.size === sizeSelect.value) || list[0];
+        if (!row) return;
+
+        const isShear = nutSelect.value === 'shear';
+        const drag = Math.max(0, parseFloat(dragInput.value) || 0);
+        const baseMin = isShear ? row.sMin : row.tMin;
+        const baseMax = isShear ? row.sMax : row.tMax;
+        const maxAllow = isShear ? row.maxS : row.maxT;
+        const finalMin = baseMin + drag;
+        const finalMax = baseMax + drag;
+        const estFlag = (isShear && row.estShear) ? '*' : '';
+
+        baseOut.textContent = `${baseMin.toLocaleString()} – ${baseMax.toLocaleString()}${estFlag} in-lbs`;
+        finalOut.textContent = `${finalMin.toLocaleString()} – ${finalMax.toLocaleString()} in-lbs`;
+        maxOut.textContent = `${maxAllow.toLocaleString()} in-lbs`;
+
+        if (finalMax >= 120) {
+            ftLbsOut.textContent = `(${(finalMin / 12).toFixed(1)} – ${(finalMax / 12).toFixed(1)} ft-lbs)`;
+        } else {
+            ftLbsOut.textContent = drag > 0 ? `Includes +${drag} in-lbs prevailing drag` : 'Dry value — add measured locknut drag';
+        }
+
+        if (finalMax > maxAllow) {
+            torqueWarn.style.display = 'block';
+            torqueWarn.textContent = `⚠️ FINAL TORQUE (${finalMax} in-lbs) EXCEEDS MAX ALLOWABLE (${maxAllow} in-lbs) — REPLACE NUT OR VERIFY DRAG`;
+        } else if (isShear && row.estShear) {
+            torqueWarn.style.display = 'block';
+            torqueWarn.textContent = `* AC 43.13-1B Table 7-1 notes estimated corresponding shear torque value.`;
+        } else {
+            torqueWarn.style.display = 'none';
+        }
+    }
+
+    // --- EVENT LISTENERS ---
+    decodeBtn.addEventListener('click', decodeCallout);
+    calloutInput.addEventListener('input', decodeCallout);
+
+    catBar?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.hw-cat-btn');
+        if (!btn) return;
+        catBar.querySelectorAll('.hw-cat-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderPresets(btn.getAttribute('data-cat'));
+        if (typeof triggerHaptic === 'function') triggerHaptic('light');
+    });
+
+    presetStrip?.addEventListener('click', (e) => {
+        const chip = e.target.closest('.hw-preset-chip');
+        if (!chip) return;
+        calloutInput.value = chip.getAttribute('data-callout');
+        decodeCallout();
+        if (typeof triggerHaptic === 'function') triggerHaptic('light');
+        if (typeof saveOmniVault === 'function') saveOmniVault();
+    });
+
+    seriesSelect.addEventListener('change', () => populateTorqueSizes());
+    sizeSelect.addEventListener('change', updateTorqueReadout);
+    nutSelect.addEventListener('change', updateTorqueReadout);
+    dragInput.addEventListener('input', updateTorqueReadout);
+
+    sendExtBtn?.addEventListener('click', () => {
+        const list = TABLE_7_1[seriesSelect.value] || TABLE_7_1.fine;
+        const row = list.find(r => r.size === sizeSelect.value);
+        if (!row) return;
+        const isShear = nutSelect.value === 'shear';
+        const drag = Math.max(0, parseFloat(dragInput.value) || 0);
+        const mid = (((isShear ? row.sMin : row.tMin) + (isShear ? row.sMax : row.tMax)) / 2) + drag;
+
+        const twTargetEl = document.getElementById('twTarget');
+        if (twTargetEl) {
+            twTargetEl.value = mid.toFixed(1);
+            twTargetEl.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const drawer = document.getElementById('quickDrawer');
+        if (drawer && !drawer.classList.contains('open') && typeof toggleDrawer === 'function') {
+            toggleDrawer();
+        }
+        if (typeof triggerHaptic === 'function') triggerHaptic('success');
+    });
+
+    document.getElementById('module-hardware')?.addEventListener('click', (e) => {
+        if (e.target.classList.contains('local-clear-btn') || e.target.classList.contains('module-reset-btn')) {
+            setTimeout(() => {
+                decodeCallout();
+                updateTorqueReadout();
+            }, 30);
+        }
+    });
+
+    // Boot state
+    renderPresets('bolts');
+    populateTorqueSizes('1/4-28');
+    setTimeout(() => {
+        const savedSize = sizeSelect.value;
+        populateTorqueSizes(savedSize || '1/4-28');
+        decodeCallout();
+    }, 120);
 })();
 
 // --- BOOT & EVENT TRIGGERS ---

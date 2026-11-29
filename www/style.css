@@ -1156,3 +1156,350 @@ footer {
     gap: 6px !important;
   }
 }
+
+/* =========================================================================
+   SHEET METAL LIVE HUD BLUEPRINTS
+   ========================================================================= */
+.hud-blueprint-panel {
+  margin-top: 14px;
+  background-color: var(--input-bg);
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.38);
+}
+
+[data-theme="light"] .hud-blueprint-panel {
+  box-shadow: inset 0 0 10px rgba(15, 23, 42, 0.06);
+}
+
+.hud-bp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.hud-bp-title {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.hud-spec-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  background: rgba(56, 189, 248, 0.06);
+  white-space: nowrap;
+}
+
+.hud-spec-badge.status-ok {
+  color: var(--success-text);
+  border-color: var(--success-border);
+  background: var(--success-bg);
+}
+
+.hud-spec-badge.status-warn {
+  color: var(--amber-color);
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.hud-spec-badge.status-err {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+[data-theme="light"] .hud-spec-badge.status-err {
+  color: #b91c1c;
+}
+
+.hud-bp-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.hud-marks-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.hud-marks-empty {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.hud-mark-chip {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-main);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  padding: 3px 7px;
+  border-radius: 4px;
+}
+
+.hud-mark-chip strong {
+  color: var(--primary-color);
+  margin-right: 3px;
+}
+
+/* =========================================================================
+   HARDWARE & TORQUE DECODER MODULE
+   ========================================================================= */
+.hw-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.hw-preset-chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary-color);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hw-preset-chip:hover {
+  border-color: var(--accent-color);
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.hw-preset-chip:active {
+  transform: scale(0.95);
+}
+
+.hw-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.hw-spec-empty {
+  grid-column: 1 / -1;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 12px;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.hw-spec-cell {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hw-spec-cell.full-span {
+  grid-column: 1 / -1;
+}
+
+.hw-spec-key {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hw-spec-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+.hw-spec-val.accent {
+  color: var(--primary-color);
+}
+
+.hw-advisory-box {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+[data-theme="light"] .hw-advisory-box {
+  color: #b45309;
+}
+
+.hw-torque-box {
+  background: var(--input-bg);
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  box-shadow: inset 0 0 18px rgba(16, 185, 129, 0.08);
+  background-image:
+    linear-gradient(to right, var(--success-text) 8px, transparent 8px),
+    linear-gradient(to bottom, var(--success-text) 8px, transparent 8px),
+    linear-gradient(to left, var(--success-text) 8px, transparent 8px),
+    linear-gradient(to top, var(--success-text) 8px, transparent 8px);
+  background-position: 0 0, 0 0, 100% 100%, 100% 100%;
+  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px;
+  background-repeat: no-repeat;
+}
+
+.hw-torque-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.hw-torque-row:last-of-type {
+  border-bottom: none;
+}
+
+.hw-torque-primary {
+  text-align: center;
+  padding: 12px 6px;
+  margin: 6px 0;
+  border-radius: var(--radius-sm);
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hw-torque-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+}
+
+.hw-torque-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+  color: var(--text-main);
+}
+
+.hw-torque-hero {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--success-text);
+  letter-spacing: 0.5px;
+}
+
+.hw-torque-sub {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--primary-color);
+  font-weight: 700;
+}
+
+.hw-torque-warn {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+[data-theme="light"] .hw-torque-warn {
+  color: #b91c1c;
+}
+
+.hw-caution-note {
+  margin-top: 10px;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.hw-cat-bar {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 3px;
+  margin-bottom: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  scrollbar-width: none;
+}
+.hw-cat-bar::-webkit-scrollbar { display: none; }
+
+.hw-cat-btn {
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 5px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hw-cat-btn:hover { color: var(--text-main); }
+
+.hw-cat-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--primary-color);
+  border-color: var(--border-strong);
+}

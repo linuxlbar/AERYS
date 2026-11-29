@@ -38,6 +38,7 @@
       <button class="tab-btn" data-target="module-cfr">CFR Index</button>
       <button class="tab-btn active" data-target="module-wb">Weight & Balance</button>
       <button class="tab-btn" data-target="module-metal">Metal</button>
+      <button class="tab-btn" data-target="module-hardware">Hardware</button>
       <button class="tab-btn" data-target="module-elec">Electricity</button>
       <button class="tab-btn" data-target="module-math">Math</button>
       <button class="tab-btn" data-target="module-physics">Physics</button>
@@ -338,6 +339,19 @@
     <button id="calcRivetBtn" class="action-btn">Calculate Pitch</button>
     <button class="action-btn local-clear-btn" style="background-color: var(--text-muted); margin-top: 10px;">Clear</button>
     <div class="result-display" style="margin-top: 10px;"><strong>Pitch (Spacing): </strong><span id="rivetPitchOut">--</span> in</div>
+
+    <!-- LIVE RIVET LAYOUT HUD BLUEPRINT -->
+ <div id="rivetBlueprintPanel" class="hud-blueprint-panel">
+   <div class="hud-bp-header">
+     <span class="hud-bp-title">RIVET ROW HUD // DATUM LAYOUT</span>
+     <span id="rivetSpecBadge" class="hud-spec-badge">STANDBY</span>
+   </div>
+   <svg id="rivetBlueprintSvg" class="hud-bp-svg" viewBox="0 0 360 145" role="img" aria-label="Rivet row layout blueprint"></svg>
+   <div id="rivetMarksStrip" class="hud-marks-strip">
+     <span class="hud-marks-empty">Enter length, ED, and count to plot layout marks from 0.000" datum.</span>
+   </div>
+ </div>
+
   </div>
 
   <div style="background-color: var(--bg-color); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color); margin-top: 2rem; margin-bottom: 2rem;">
@@ -388,14 +402,126 @@
         <strong id="outFlat">--</strong>
       </div>
       <div style="display: flex; justify-content: space-between; color: var(--primary-color);">
-        <span><strong>Sightline (SL):</strong></span>
-        <strong id="outSL">--</strong>
+     <span><strong>Sightline (SL):</strong></span>
+     <strong id="outSL">--</strong>
+   </div>
+ </div>
+
+ <!-- LIVE BEND LAYOUT HUD BLUEPRINT -->
+ <div id="bendBlueprintPanel" class="hud-blueprint-panel">
+   <div class="hud-bp-header">
+     <span class="hud-bp-title">FLAT PATTERN // BRAKE SIGHTLINE</span>
+     <span id="bendSpecBadge" class="hud-spec-badge">STANDBY</span>
+   </div>
+   <svg id="bendBlueprintSvg" class="hud-bp-svg" viewBox="0 0 360 165" role="img" aria-label="Sheet metal bend layout blueprint"></svg>
+ </div>
       </div>
     </div>
   </div>
 </section>
 
-    
+    <section class="calc-card" id="module-hardware" style="display: none;">
+   <h2>Hardware &amp; Torque</h2>
+
+   <!-- TOOL 1: AN / MS / NAS CALLOUT DECODER -->
+   <h3 style="font-size: 1.1rem; margin-bottom: 5px; color: var(--primary-color);">AN / MS / NAS Callout Decoder</h3>
+        <p class="subtitle" style="margin-bottom: 10px; font-size: 0.85rem; color: var(--text-muted);">Bolts, nuts, washers, screws, solid rivets, CherryMAX, Hi-Lok &amp; cotter pins.</p>
+
+        <div class="input-group" style="margin-bottom: 10px;">
+          <label>Fastener Part Number</label>
+          <input type="text" id="hwCalloutInput" placeholder="e.g., AN4-12A, MS21042L4, NAS1149F0432P, CR3213-4-3..." autocomplete="off" autocapitalize="characters" spellcheck="false"
+                 data-hint="Type any supported AN, MS, NAS, CR (CherryMAX), or HL (Hi-Lok) part number. Decodes live and auto-links bolts/nuts to Table 7-1 torque below.">
+        </div>
+
+        <div class="hw-cat-bar" id="hwCatBar">
+          <button type="button" class="hw-cat-btn active" data-cat="bolts">Bolts</button>
+          <button type="button" class="hw-cat-btn" data-cat="nuts">Nuts</button>
+          <button type="button" class="hw-cat-btn" data-cat="washers">Washers</button>
+          <button type="button" class="hw-cat-btn" data-cat="screws">Screws</button>
+          <button type="button" class="hw-cat-btn" data-cat="rivets">Rivets &amp; Pins</button>
+        </div>
+
+        <div id="hwPresetStrip" class="hw-preset-strip"></div>
+
+     <button id="decodeHwBtn" class="action-btn">Decode Hardware</button>
+     <button class="action-btn local-clear-btn" style="background-color: var(--text-muted); margin-top: 10px;">Clear</button>
+
+     <!-- LIVE HEAD MARKING & PROFILE HUD -->
+     <div id="hwBlueprintPanel" class="hud-blueprint-panel">
+       <div class="hud-bp-header">
+         <span class="hud-bp-title">HEAD MARKING // PROFILE HUD</span>
+         <span id="hwStatusBadge" class="hud-spec-badge">STANDBY</span>
+       </div>
+       <svg id="hwMarkingSvg" class="hud-bp-svg" viewBox="0 0 360 150" role="img" aria-label="Fastener head marking and profile blueprint"></svg>
+     </div>
+
+     <!-- DECODED SPECS MATRIX -->
+     <div id="hwSpecGrid" class="hw-spec-grid">
+       <div class="hw-spec-empty">Enter or tap a fastener callout above to decode specs and head markings.</div>
+     </div>
+
+     <div id="hwAdvisoryBox" class="hw-advisory-box" style="display: none;"></div>
+   </div>
+
+   <!-- TOOL 2: AC 43.13-1B TABLE 7-1 TORQUE & DRAG SOLVER -->
+   <div style="background-color: var(--bg-color); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+     <h3 style="font-size: 1.1rem; margin-bottom: 5px; color: var(--primary-color);">AC 43.13-1B Torque &amp; Drag</h3>
+     <p class="subtitle" style="margin-bottom: 12px; font-size: 0.85rem; color: var(--text-muted);">Table 7-1 oil-free cadmium-plated steel threads (in-lbs).</p>
+
+     <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+       <div class="input-group" style="flex: 1; margin-bottom: 0;">
+         <label>Thread Series</label>
+         <select id="hwThreadSeries" data-hint="AN3–AN20 airframe bolts use Fine Thread (UNF). Coarse (UNC) applies to engine/stud or specialty hardware.">
+           <option value="fine" selected>Fine (UNF)</option>
+           <option value="coarse">Coarse (UNC)</option>
+         </select>
+       </div>
+       <div class="input-group" style="flex: 1; margin-bottom: 0;">
+         <label>Thread Size</label>
+         <select id="hwTorqueSize" data-hint="Auto-populates when you decode an AN/NAS bolt above, or choose any Table 7-1 size manually."></select>
+       </div>
+     </div>
+
+     <div style="display: flex; gap: 10px; margin-bottom: 12px;">
+       <div class="input-group" style="flex: 1.3; margin-bottom: 0;">
+         <label>Nut Type</label>
+         <select id="hwNutType" data-hint="Tension nuts (MS20365 / AN310) carry higher clamp load than thin shear nuts (MS20364 / AN320).">
+           <option value="tension" selected>Tension (MS20365 / AN310)</option>
+           <option value="shear">Shear (MS20364 / AN320)</option>
+         </select>
+       </div>
+       <div class="input-group" style="flex: 0.9; margin-bottom: 0;">
+         <label>Drag (in-lbs)</label>
+         <input type="number" inputmode="decimal" id="hwDragTorque" placeholder="0" step="1" min="0"
+                data-hint="Measure prevailing run-on friction drag of a self-locking nut before seating; added to base spec per AC 43.13-1B 7-40(d).">
+       </div>
+     </div>
+
+     <div id="hwTorqueReadout" class="hw-torque-box">
+       <div class="hw-torque-row">
+         <span class="hw-torque-label">BASE DRY SPEC</span>
+         <strong id="hwBaseTorqueOut" class="hw-torque-val">-- in-lbs</strong>
+       </div>
+       <div class="hw-torque-primary">
+         <span class="hw-torque-label">FINAL WRENCH SETTING (SPEC + DRAG)</span>
+         <strong id="hwFinalTorqueOut" class="hw-torque-hero">-- in-lbs</strong>
+         <span id="hwFinalFtLbsOut" class="hw-torque-sub"></span>
+       </div>
+       <div class="hw-torque-row">
+         <span class="hw-torque-label">MAX ALLOWABLE LIMIT</span>
+         <strong id="hwMaxTorqueOut" class="hw-torque-val">-- in-lbs</strong>
+       </div>
+       <div id="hwTorqueWarn" class="hw-torque-warn" style="display: none;"></div>
+     </div>
+
+     <button id="hwSendToExtBtn" class="action-btn" style="margin-top: 12px;">Send Midpoint to Torque Ext. →</button>
+     <button class="action-btn local-clear-btn" style="background-color: var(--text-muted); margin-top: 10px;">Clear</button>
+
+     <p class="hw-caution-note">
+       <strong>CAUTION:</strong> AC 43.13-1B Table 7-1 applies to dry, cadmium-plated steel threads when OEM data is unavailable. Always check the AMM/SRM first.
+     </p>
+   </div>
+ </section>
 
     <section class="calc-card" id="module-elec" style="display: none;">
   <h2>Electrical Systems</h2>
