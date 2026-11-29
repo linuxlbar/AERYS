@@ -258,7 +258,7 @@ function renderTorqueDiagram(deg, l, e, lEff) {
     }
 
     const effValid = !isNaN(lEff) && lEff > 0;
-    const leffText = effValid ? `Leff = ${lEff.toFixed(2)}"` : `Leff = L + E·cos(${deg}°)`;
+    const leffText = effValid ? `Effective Lever Arm = ${lEff.toFixed(2)}"` : `Leff = L + E·cos(${deg}°)`;
     const leffColor = deg === 90 ? 'var(--success-text)' : (deg > 90 ? 'var(--amber-color)' : 'var(--accent-color)');
 
     // Angle arc when 0 < deg < 180
