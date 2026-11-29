@@ -369,7 +369,9 @@ input:focus, select:focus {
 /* Secondary Ghost Clear Buttons (Overrides inline gray block) */
 .local-clear-btn,
 #clearTempBtn,
-#copyNotesBtn {
+#copyNotesBtn,
+#lbClearEntryBtn,
+#lbViewCfrBtn {
   background: transparent !important;
   background-image: none !important;
   color: var(--text-muted) !important;
@@ -1502,4 +1504,90 @@ footer {
   background: rgba(56, 189, 248, 0.16);
   color: var(--primary-color);
   border-color: var(--border-strong);
+}
+
+/* =========================================================================
+   ANGLED TORQUE ADAPTER HUD & 14 CFR LOGBOOK BUILDER
+   ========================================================================= */
+.tw-angle-slider {
+  width: 100%;
+  accent-color: var(--accent-color);
+  cursor: pointer;
+  margin: 4px 0 8px 0;
+}
+
+.tw-angle-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tw-angle-chip {
+  flex: 1;
+  min-width: 36px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tw-angle-chip.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--accent-color);
+  color: var(--primary-color);
+}
+
+.tw-readout-card {
+  background: var(--input-bg);
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  text-align: center;
+  box-shadow: inset 0 0 14px rgba(16, 185, 129, 0.08);
+}
+
+.lb-textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--input-bg);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.lb-textarea:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+
+.lb-preview-box {
+  margin: 0;
+  padding: 10px;
+  background: rgba(6, 11, 20, 0.55);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[data-theme="light"] .lb-preview-box {
+  background: #f8fafc;
 }

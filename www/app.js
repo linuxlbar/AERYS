@@ -219,32 +219,159 @@ resetDrawerBtn.addEventListener('click', () => {
     triggerHaptic('medium');
 });
 
-// --- Torque Wrench Extension Calculator ---
+// --- Angled Torque Wrench Adapter (0°–180°) + Prevailing Drag ---
 const twTarget = document.getElementById('twTarget');
+const twDrag = document.getElementById('twDrag');
 const twLength = document.getElementById('twLength');
 const twExt = document.getElementById('twExt');
+const twAngle = document.getElementById('twAngle');
+const twAngleVal = document.getElementById('twAngleVal');
+const twAnglePresets = document.getElementById('twAnglePresets');
+const twDiagramSvg = document.getElementById('twDiagramSvg');
+const twStatusBadge = document.getElementById('twStatusBadge');
 const twResult = document.getElementById('twResult');
+const twLeffOut = document.getElementById('twLeffOut');
+
+function renderTorqueDiagram(deg, l, e, lEff) {
+    if (!twDiagramSvg) return;
+    const rad = deg * (Math.PI / 180);
+    const gripX = 34, driveX = 138, axisY = 74;
+    const extPx = 48;
+    const fx = driveX + extPx * Math.cos(rad);
+    const fy = axisY - extPx * Math.sin(rad);
+
+    // Status badge text & color
+    if (twStatusBadge) {
+        if (deg === 90) {
+            twStatusBadge.textContent = '90° // NO CORRECTION';
+            twStatusBadge.className = 'hud-spec-badge status-ok';
+        } else if (deg > 90) {
+            twStatusBadge.textContent = `${deg}° // DIAL HIGHER`;
+            twStatusBadge.className = 'hud-spec-badge status-warn';
+        } else if (deg === 0) {
+            twStatusBadge.textContent = '0° // INLINE';
+            twStatusBadge.className = 'hud-spec-badge';
+        } else {
+            twStatusBadge.textContent = `${deg}° // DIAL LOWER`;
+            twStatusBadge.className = 'hud-spec-badge';
+        }
+    }
+
+    const effValid = !isNaN(lEff) && lEff > 0;
+    const leffText = effValid ? `Leff = ${lEff.toFixed(2)}"` : `Leff = L + E·cos(${deg}°)`;
+    const leffColor = deg === 90 ? 'var(--success-text)' : (deg > 90 ? 'var(--amber-color)' : 'var(--accent-color)');
+
+    // Angle arc when 0 < deg < 180
+    let arcSvg = '';
+    if (deg > 0 && deg < 180) {
+        const arcR = 22;
+        const ax = driveX + arcR * Math.cos(rad);
+        const ay = axisY - arcR * Math.sin(rad);
+        arcSvg = `<path d="M ${driveX + arcR} ${axisY} A ${arcR} ${arcR} 0 0 0 ${ax.toFixed(1)} ${ay.toFixed(1)}" fill="none" stroke="var(--amber-color)" stroke-width="1.4" stroke-dasharray="3 2"/>`;
+    }
+
+    twDiagramSvg.innerHTML = `
+        <!-- Centerline Reference -->
+        <line x1="18" y1="${axisY}" x2="238" y2="${axisY}" stroke="var(--border-color)" stroke-width="1" stroke-dasharray="4 3"/>
+
+        <!-- Effective Lever Arm Projection -->
+        <line x1="${fx.toFixed(1)}" y1="${fy.toFixed(1)}" x2="${fx.toFixed(1)}" y2="108" stroke="${leffColor}" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="${gripX}" y1="${axisY}" x2="${gripX}" y2="108" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="2 2"/>
+        <line x1="${gripX}" y1="104" x2="${fx.toFixed(1)}" y2="104" stroke="${leffColor}" stroke-width="1.8"/>
+        <text x="${((gripX + fx) / 2).toFixed(1)}" y="117" text-anchor="middle" fill="${leffColor}" font-family="monospace" font-size="8.5" font-weight="700">${leffText}</text>
+
+        <!-- Wrench Handle & Grip -->
+        <rect x="20" y="${axisY - 8}" width="28" height="16" rx="4" fill="rgba(56,189,248,0.22)" stroke="var(--primary-color)" stroke-width="1.5"/>
+        <line x1="48" y1="${axisY}" x2="${driveX}" y2="${axisY}" stroke="var(--primary-color)" stroke-width="7" stroke-linecap="round"/>
+        <circle cx="${gripX}" cy="${axisY}" r="2.5" fill="var(--text-main)"/>
+        <text x="86" y="${axisY - 11}" text-anchor="middle" fill="var(--text-muted)" font-family="monospace" font-size="8">${!isNaN(l) && l > 0 ? 'L=' + l + '"' : 'WRENCH (L)'}</text>
+
+        <!-- Angle Arc -->
+        ${arcSvg}
+
+        <!-- Crowfoot / Dog-Bone Adapter Arm -->
+        <line x1="${driveX}" y1="${axisY}" x2="${fx.toFixed(1)}" y2="${fy.toFixed(1)}" stroke="var(--amber-color)" stroke-width="5.5" stroke-linecap="round"/>
+        <!-- Square Drive Pivot -->
+        <circle cx="${driveX}" cy="${axisY}" r="9" fill="var(--bg-surface)" stroke="var(--primary-color)" stroke-width="2"/>
+        <rect x="${driveX - 3.5}" y="${axisY - 3.5}" width="7" height="7" fill="var(--primary-color)"/>
+
+        <!-- Fastener Nut Head at Tip -->
+        <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="8" fill="var(--input-bg)" stroke="var(--amber-color)" stroke-width="2.2"/>
+        <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="3" fill="var(--amber-color)"/>
+        <text x="${Math.min(238, Math.max(38, fx)).toFixed(1)}" y="${Math.max(13, fy - 12).toFixed(1)}" text-anchor="middle" fill="var(--amber-color)" font-family="monospace" font-size="8" font-weight="700">${!isNaN(e) && e > 0 ? 'E=' + e + '"' : 'ADAPTER'}</text>
+    `;
+}
 
 function calculateTorqueExt() {
-    const t = parseFloat(twTarget.value);
-    const l = parseFloat(twLength.value);
-    const e = parseFloat(twExt.value);
+    const t = parseFloat(twTarget?.value);
+    const drag = Math.max(0, parseFloat(twDrag?.value) || 0);
+    const l = parseFloat(twLength?.value);
+    const e = parseFloat(twExt?.value);
+    const deg = parseFloat(twAngle?.value) || 0;
 
-    // Ensure all numbers exist and prevent dividing by zero
-    if (!isNaN(t) && !isNaN(l) && !isNaN(e) && (l + e) !== 0) {
-        const indicatedTorque = (t * l) / (l + e);
-        twResult.textContent = indicatedTorque.toFixed(2);
-    } else {
-        twResult.textContent = '--';
+    if (twAngleVal) twAngleVal.textContent = `${deg}°`;
+
+    // Sync active angle chip highlight
+    if (twAnglePresets) {
+        twAnglePresets.querySelectorAll('.tw-angle-chip').forEach(btn => {
+            btn.classList.toggle('active', parseFloat(btn.getAttribute('data-deg')) === deg);
+        });
+    }
+
+    const rad = deg * (Math.PI / 180);
+    const lEff = (!isNaN(l) && !isNaN(e)) ? (l + e * Math.cos(rad)) : NaN;
+    renderTorqueDiagram(deg, l, e, lEff);
+
+    if (isNaN(t) || isNaN(l) || isNaN(e) || l <= 0 || e < 0) {
+        if (twResult) twResult.textContent = '--';
+        if (twLeffOut) twLeffOut.textContent = deg === 90 ? '90° = 1:1 (No correction needed)' : 'Enter Target (T), Wrench (L), and Adapter (E)';
+        return;
+    }
+
+    if (lEff <= 0) {
+        if (twResult) twResult.textContent = 'Check L > E';
+        if (twLeffOut) twLeffOut.textContent = 'Adapter length exceeds wrench at this angle';
+        return;
+    }
+
+    const totalFastenerTorque = t + drag;
+    const indicatedTorque = (totalFastenerTorque * l) / lEff;
+    if (twResult) twResult.textContent = indicatedTorque.toFixed(2);
+
+    const dragNote = drag > 0 ? ` (T ${t} + Drag ${drag})` : '';
+    if (twLeffOut) {
+        twLeffOut.textContent = deg === 90
+            ? `90° exact 1:1 — dial equals ${totalFastenerTorque.toFixed(1)}${dragNote}`
+            : `Effective Arm: ${lEff.toFixed(2)}"${dragNote}`;
     }
 }
 
-// Attach live listeners
 if (twTarget && twLength && twExt) {
-    [twTarget, twLength, twExt].forEach(input => {
-        input.addEventListener('input', calculateTorqueExt);
+    [twTarget, twDrag, twLength, twExt, twAngle].forEach(input => {
+        if (input) input.addEventListener('input', calculateTorqueExt);
     });
 }
+
+if (twAnglePresets) {
+    twAnglePresets.addEventListener('click', (e) => {
+        const chip = e.target.closest('.tw-angle-chip');
+        if (!chip || !twAngle) return;
+        twAngle.value = chip.getAttribute('data-deg');
+        calculateTorqueExt();
+        if (typeof triggerHaptic === 'function') triggerHaptic('light');
+        if (typeof saveOmniVault === 'function') saveOmniVault();
+    });
+}
+
+// Keep range slider cleanly reset to 0° when "Reset All" is clicked in the drawer
+if (resetDrawerBtn) {
+    resetDrawerBtn.addEventListener('click', () => {
+        if (twAngle) twAngle.value = '0';
+        calculateTorqueExt();
+    });
+}
+
+setTimeout(calculateTorqueExt, 120);
 
 // --- Quick Converter Helper Function ---
 function syncInputs(id1, id2, calc1to2, calc2to1) {
@@ -4905,6 +5032,223 @@ initCfrDatabase();
         populateTorqueSizes(savedSize || '1/4-28');
         decodeCallout();
     }, 120);
+})();
+
+// =========================================================================
+// 23. 14 CFR 43.9 / 43.11 LOGBOOK ENTRY BUILDER
+// =========================================================================
+(function initLogbookBuilder() {
+    const typeBar = document.getElementById('lbTypeBar');
+    const scopeGroup = document.getElementById('lbScopeGroup');
+    const scopeEl = document.getElementById('lbScope');
+    const dateEl = document.getElementById('lbDate');
+    const regEl = document.getElementById('lbReg');
+    const timeEl = document.getElementById('lbTime');
+    const refEl = document.getElementById('lbRef');
+    const workEl = document.getElementById('lbWork');
+    const workLabel = document.getElementById('lbWorkLabel');
+    const nameEl = document.getElementById('lbMechName');
+    const certTypeEl = document.getElementById('lbCertType');
+    const certNumEl = document.getElementById('lbCertNum');
+
+    const badgeEl = document.getElementById('lbComplianceBadge');
+    const previewEl = document.getElementById('lbPreviewText');
+    const certWarnEl = document.getElementById('lbCertWarn');
+    const copyBtn = document.getElementById('lbCopyBtn');
+    const sendNotesBtn = document.getElementById('lbSendNotesBtn');
+    const viewCfrBtn = document.getElementById('lbViewCfrBtn');
+    const clearEntryBtn = document.getElementById('lbClearEntryBtn');
+
+    if (!typeBar || !previewEl) return;
+
+    let activeType = '43.9';
+
+    function getTodayIso() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function buildEntryText() {
+        const dt = (dateEl.value || '').trim() || getTodayIso();
+        const reg = (regEl.value || '').trim() || '[REG / S/N]';
+        const tm = (timeEl.value || '').trim() || '[TT / TACH]';
+        const ref = (refEl.value || '').trim();
+        const work = (workEl.value || '').trim();
+        const scope = scopeEl.value || 'airframe';
+        const name = (nameEl.value || '').trim() || '[NAME]';
+        const certType = certTypeEl.value || 'A&P';
+        const certNum = (certNumEl.value || '').trim() || '[CERT #]';
+
+        const headerLine = `DATE: ${dt}   |   ID: ${reg}   |   TIME: ${tm}`;
+        const sigBlock = `Signed: ___________________________\n${name}   |   ${certType} #${certNum}`;
+
+        let body = '';
+        let targetSection = '43.9';
+        let warnHtml = '';
+
+        if (activeType === '43.9') {
+            targetSection = '43.9';
+            badgeEl.textContent = '14 CFR § 43.9';
+            badgeEl.className = 'hud-spec-badge status-ok';
+            workLabel.textContent = 'Work Performed';
+            scopeGroup.style.display = 'flex';
+
+            const workText = work || '[Describe work performed, parts installed/removed, and operational/leak checks.]';
+            const refText = ref ? ` Work performed in accordance with ${ref}.` : '';
+            body = `${workText}${refText} The ${scope} identified above was repaired and inspected in accordance with current Federal Aviation Regulations and is approved for return to service with respect to the work performed.`;
+        } else if (activeType === '100hr') {
+            targetSection = '43.11';
+            badgeEl.textContent = '14 CFR § 43.11(a)(4)';
+            badgeEl.className = 'hud-spec-badge status-ok';
+            workLabel.textContent = 'Inspection Notes / Reference (Optional)';
+            scopeGroup.style.display = 'flex';
+
+            const extra = [
+                work ? work : '',
+                ref ? `Reference: ${ref}.` : ''
+            ].filter(Boolean).join(' ');
+            const rts = `I certify that this ${scope} has been inspected in accordance with a 100-hour inspection and was determined to be in airworthy condition.`;
+            body = extra ? `${extra}\n\n${rts}` : rts;
+        } else if (activeType === 'annual') {
+            targetSection = '43.11';
+            badgeEl.textContent = '14 CFR § 43.11 // IA REQ';
+            badgeEl.className = 'hud-spec-badge status-ok';
+            workLabel.textContent = 'Inspection Notes / AD Check (Optional)';
+            scopeGroup.style.display = 'none';
+
+            if (certType !== 'A&P IA') {
+                warnHtml = `<strong>IA REQUIRED (14 CFR § 65.95):</strong> Approving an aircraft for return to service after an Annual Inspection requires an A&amp;P mechanic holding an Inspection Authorization (IA).`;
+            }
+            const extra = [
+                work ? work : '',
+                ref ? `Reference: ${ref}.` : ''
+            ].filter(Boolean).join(' ');
+            const rts = `I certify that this aircraft has been inspected in accordance with an annual inspection and was determined to be in airworthy condition.`;
+            body = extra ? `${extra}\n\n${rts}` : rts;
+        } else {
+            targetSection = '43.11';
+            badgeEl.textContent = '14 CFR § 43.11(a)(5) // UNAIRWORTHY';
+            badgeEl.className = 'hud-spec-badge status-warn';
+            workLabel.textContent = 'Summary of Discrepancies / Inspection Type';
+            scopeGroup.style.display = 'none';
+
+            const inspLabel = ref ? ref : 'annual / 100-hour';
+            const rts = `I certify that this aircraft has been inspected in accordance with a(n) ${inspLabel} inspection and a list of discrepancies and unairworthy items dated ${dt} has been provided for the aircraft owner or operator.`;
+            body = work ? `${rts}\n\nSummary:\n${work}` : rts;
+            warnHtml = `<strong>UNAIRWORTHY PLACARD / LIST (14 CFR § 43.11(b)):</strong> Provide a signed and dated discrepancy list directly to the owner/operator. Aircraft may not operate until discrepancies are cleared or a Special Flight Permit is issued.`;
+        }
+
+        if (warnHtml) {
+            certWarnEl.style.display = 'block';
+            certWarnEl.innerHTML = warnHtml;
+        } else {
+            certWarnEl.style.display = 'none';
+            certWarnEl.innerHTML = '';
+        }
+
+        if (viewCfrBtn) {
+            viewCfrBtn.textContent = `📖 Open § ${targetSection} in CFR Vault`;
+            viewCfrBtn.setAttribute('data-section', targetSection);
+        }
+
+        previewEl.textContent = `${headerLine}\n\n${body}\n\n${sigBlock}`;
+    }
+
+    // Category Tabs
+    typeBar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.hw-cat-btn');
+        if (!btn) return;
+        typeBar.querySelectorAll('.hw-cat-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeType = btn.getAttribute('data-type');
+        buildEntryText();
+        if (typeof triggerHaptic === 'function') triggerHaptic('light');
+    });
+
+    // Live Preview on Any Input Change
+    [dateEl, regEl, timeEl, refEl, workEl, scopeEl, nameEl, certTypeEl, certNumEl].forEach(el => {
+        if (!el) return;
+        el.addEventListener('input', buildEntryText);
+        el.addEventListener('change', buildEntryText);
+    });
+
+    // Copy Entry to Clipboard
+    copyBtn?.addEventListener('click', () => {
+        navigator.clipboard.writeText(previewEl.textContent).catch(() => {});
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = 'Copied ✓';
+        if (typeof triggerHaptic === 'function') triggerHaptic('success');
+        setTimeout(() => copyBtn.textContent = orig, 1400);
+    });
+
+    // Append Entry to Hangar Notes Drawer
+    sendNotesBtn?.addEventListener('click', () => {
+        const notesArea = document.getElementById('hangarNotesArea');
+        if (!notesArea) return;
+        const separator = notesArea.value.trim() ? '\n\n---\n\n' : '';
+        notesArea.value = `${notesArea.value}${separator}${previewEl.textContent}`;
+        localStorage.setItem('hangarNotesData', notesArea.value);
+
+        const notesDrawerEl = document.getElementById('notesDrawer');
+        if (notesDrawerEl && !notesDrawerEl.classList.contains('open') && typeof toggleNotesDrawer === 'function') {
+            toggleNotesDrawer();
+        }
+        if (typeof triggerHaptic === 'function') triggerHaptic('success');
+    });
+
+    // Deep-Link to § 43.9 or § 43.11 inside Offline CFR IndexedDB Modal
+    viewCfrBtn?.addEventListener('click', () => {
+        const sec = viewCfrBtn.getAttribute('data-section') || '43.9';
+        if (typeof cfrDb === 'undefined' || !cfrDb || typeof openCfrModal !== 'function') {
+            alert('Offline CFR database is not ready yet. Open the CFR Index tab to download the library.');
+            return;
+        }
+        const tx = cfrDb.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => {
+            const match = (req.result || []).find(item =>
+                String(item.part) === '43' &&
+                String(item.section || '').replace(/[^\d.]/g, '') === sec
+            );
+            if (match) {
+                openCfrModal(match);
+            } else {
+                const cfrTab = document.querySelector('.tab-btn[data-target="module-cfr"]');
+                if (cfrTab) cfrTab.click();
+                alert(`§ ${sec} was not found offline. Tap Download/Update Library in the CFR Index tab.`);
+            }
+        };
+    });
+
+    // Clear Current Entry While Keeping Saved Mechanic Credentials
+    clearEntryBtn?.addEventListener('click', () => {
+        dateEl.value = getTodayIso();
+        regEl.value = '';
+        timeEl.value = '';
+        refEl.value = '';
+        workEl.value = '';
+        buildEntryText();
+        if (typeof triggerHaptic === 'function') triggerHaptic('medium');
+        if (typeof saveOmniVault === 'function') saveOmniVault();
+    });
+
+    // Sync Universal Module Reset (clears textarea too)
+    document.getElementById('module-logbook')?.addEventListener('click', (e) => {
+        if (e.target.classList.contains('module-reset-btn')) {
+            workEl.value = '';
+            setTimeout(() => {
+                dateEl.value = getTodayIso();
+                buildEntryText();
+            }, 30);
+        }
+    });
+
+    // Boot after Omni-Vault restores saved credentials
+    setTimeout(() => {
+        if (!dateEl.value) dateEl.value = getTodayIso();
+        buildEntryText();
+    }, 130);
 })();
 
 // --- BOOT & EVENT TRIGGERS ---

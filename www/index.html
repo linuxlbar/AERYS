@@ -36,6 +36,7 @@
     <nav class="tabs" style="overflow-x: auto; white-space: nowrap; display: flex; gap: 5px; padding-bottom: 5px;">
       <button class="tab-btn" data-target="module-manuals">Manual Search</button>
       <button class="tab-btn" data-target="module-cfr">CFR Index</button>
+      <button class="tab-btn" data-target="module-logbook">Logbook</button>
       <button class="tab-btn active" data-target="module-wb">Weight & Balance</button>
       <button class="tab-btn" data-target="module-metal">Metal</button>
       <button class="tab-btn" data-target="module-hardware">Hardware</button>
@@ -132,7 +133,115 @@
       </div>
     </div>
 
-    
+    <!-- ==========================================
+         14 CFR 43.9 / 43.11 LOGBOOK ENTRY BUILDER
+         ========================================== -->
+    <section class="calc-card" id="module-logbook" style="display: none;">
+      <h2>Logbook Entry Builder</h2>
+
+      <div style="background-color: var(--bg-color); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+        <h3 style="font-size: 1.1rem; margin-bottom: 5px; color: var(--primary-color);">Return-to-Service Signoff</h3>
+        <p class="subtitle" style="margin-bottom: 12px; font-size: 0.85rem; color: var(--text-muted);">Drafts formatted entries per 14 CFR § 43.9 and § 43.11.</p>
+
+        <!-- Entry Type Selector -->
+        <div class="hw-cat-bar" id="lbTypeBar">
+          <button type="button" class="hw-cat-btn active" data-type="43.9">§ 43.9 Repair</button>
+          <button type="button" class="hw-cat-btn" data-type="100hr">100-Hr Insp.</button>
+          <button type="button" class="hw-cat-btn" data-type="annual">Annual Insp.</button>
+          <button type="button" class="hw-cat-btn" data-type="discrepancy">Discrepancy List</button>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Date</label>
+            <input type="text" id="lbDate" placeholder="YYYY-MM-DD"
+                   data-hint="Completion date of the maintenance or inspection (required by 14 CFR 43.9/43.11).">
+          </div>
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Reg / S/N</label>
+            <input type="text" id="lbReg" placeholder="e.g., N172SP" autocapitalize="characters"
+                   data-hint="Aircraft registration (N-number) or component Make/Model/S/N.">
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Time (TT / Tach)</label>
+            <input type="text" id="lbTime" placeholder="e.g., TT 2415.4 / Tach 1102.1"
+                   data-hint="Total time in service (mandatory for § 43.11 inspections; recommended for all log entries).">
+          </div>
+          <div class="input-group" id="lbScopeGroup" style="flex: 1; margin-bottom: 0;">
+            <label>Record Scope</label>
+            <select id="lbScope" data-hint="Identifies which logbook or item is being returned to service.">
+              <option value="airframe" selected>Airframe</option>
+              <option value="aircraft">Aircraft (Total)</option>
+              <option value="engine">Engine</option>
+              <option value="propeller">Propeller</option>
+              <option value="appliance">Appliance / Component</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="input-group" style="margin-bottom: 10px;">
+          <label>Approved / Acceptable Data Reference</label>
+          <input type="text" id="lbRef" placeholder="e.g., Cessna 172S AMM Ch. 32-40 / AC 43.13-1B"
+                 data-hint="Cite the exact AMM chapter, SRM section, SB, AD, or AC 43.13-1B reference used.">
+        </div>
+
+        <div class="input-group" style="margin-bottom: 12px;">
+          <label id="lbWorkLabel">Work Performed / Findings</label>
+          <textarea id="lbWork" class="lb-textarea" rows="4" placeholder="e.g., Removed and replaced left main brake linings (P/N 66-105) using new rivets. Operational and leak check satisfactory."></textarea>
+        </div>
+
+        <!-- Mechanic Credentials (Persisted via Omni-Vault) -->
+        <div class="alt-header-box" style="margin-bottom: 12px;">
+          <h4 style="margin-bottom: 8px;">Technician Credentials</h4>
+          <div class="input-group" style="margin-bottom: 8px;">
+            <label>Printed Name</label>
+            <input type="text" id="lbMechName" placeholder="Full Name"
+                   data-hint="Saved automatically so you don't retype it between entries.">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <div class="input-group" style="flex: 1; margin-bottom: 0;">
+              <label>Certificate</label>
+              <select id="lbCertType" data-hint="Annual inspections require an A&P with Inspection Authorization (IA).">
+                <option value="A&P" selected>A&amp;P</option>
+                <option value="A&P IA">A&amp;P / IA</option>
+                <option value="Airframe (A)">Airframe (A)</option>
+                <option value="Powerplant (P)">Powerplant (P)</option>
+                <option value="Repairman">Repairman</option>
+              </select>
+            </div>
+            <div class="input-group" style="flex: 1; margin-bottom: 0;">
+              <label>Cert. Number</label>
+              <input type="text" id="lbCertNum" placeholder="e.g., 4567890"
+                     data-hint="Your FAA certificate number (stored locally on device only).">
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Compliance Preview Panel -->
+        <div class="hud-blueprint-panel" style="margin-top: 4px;">
+          <div class="hud-bp-header">
+            <span class="hud-bp-title">LOGBOOK ENTRY PREVIEW</span>
+            <span id="lbComplianceBadge" class="hud-spec-badge status-ok">14 CFR § 43.9</span>
+          </div>
+          <pre id="lbPreviewText" class="lb-preview-box"></pre>
+        </div>
+
+        <div id="lbCertWarn" class="hw-advisory-box" style="display: none;"></div>
+
+        <!-- Action Controls -->
+        <div style="display: flex; gap: 8px; margin-top: 12px;">
+          <button type="button" id="lbCopyBtn" class="action-btn" style="margin-top: 0;">Copy Entry</button>
+          <button type="button" id="lbSendNotesBtn" class="action-btn" style="margin-top: 0; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); color: #fbbf24; box-shadow: none;">→ Hangar Notes</button>
+        </div>
+
+        <button type="button" id="lbViewCfrBtn" class="action-btn" style="margin-top: 10px; border-color: var(--border-strong) !important; color: var(--primary-color) !important;">📖 Open § 43.9 in CFR Vault</button>
+        <button type="button" id="lbClearEntryBtn" class="action-btn" style="margin-top: 8px;">Clear Entry (Keep Credentials)</button>
+      </div>
+    </section>
+
     <section class="calc-card" id="module-wb" style="display: none;">
   <h2>Weight & Balance</h2>
   
@@ -1601,22 +1710,56 @@
       </div>
 
       <div style="background-color: var(--bg-color); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 1.5rem;">
-        <h3 style="font-size: 1.1rem; margin-bottom: 10px; color: var(--primary-color);">Torque Wrench Ext.</h3>
-        <div class="input-group" style="margin-bottom: 8px;">
-          <input type="number" inputmode="decimal" id="twTarget" placeholder="Target Torque (T)" data-hint="The final torque value required by the maintenance manual.">
+        <h3 style="font-size: 1.1rem; margin-bottom: 10px; color: var(--primary-color);">Angled Torque Adapter</h3>
+
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+          <div class="input-group" style="flex: 1.2; margin-bottom: 0;">
+            <label>Target (T)</label>
+            <input type="number" inputmode="decimal" id="twTarget" placeholder="Target" data-hint="Desired fastener torque from the manual (in-lbs or ft-lbs).">
+          </div>
+          <div class="input-group" style="flex: 1; margin-bottom: 0;">
+            <label>Drag (+)</label>
+            <input type="number" inputmode="decimal" id="twDrag" placeholder="0" min="0" data-hint="Optional prevailing locknut drag added before angle scaling. Leave 0 if already included.">
+          </div>
         </div>
+
         <div style="display: flex; gap: 8px; margin-bottom: 10px;">
-          <!-- Wrapped each input in an input-group so they get individual hint boxes -->
           <div class="input-group" style="flex: 1; margin-bottom: 0;">
-            <input type="number" inputmode="decimal" id="twLength" placeholder="Wrench (L)" style="width: 100%; padding: 0.85rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.95rem;" data-hint="Distance from handle center to drive.">
+            <label>Wrench (L)</label>
+            <input type="number" inputmode="decimal" id="twLength" placeholder="in" data-hint="Center of handle grip to square drive center.">
           </div>
           <div class="input-group" style="flex: 1; margin-bottom: 0;">
-            <input type="number" inputmode="decimal" id="twExt" placeholder="Ext (E)" style="width: 100%; padding: 0.85rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.95rem;" data-hint="Length of the extension.">
+            <label>Adapter (E)</label>
+            <input type="number" inputmode="decimal" id="twExt" placeholder="in" data-hint="Square drive center to fastener center (crowfoot/dog-bone length).">
           </div>
         </div>
-        <div style="background: var(--card-bg); padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-          <span style="font-size: 0.85rem; color: var(--text-muted);">Set Wrench Dial To:</span><br>
-          <strong id="twResult" style="font-size: 1.3rem; color: var(--accent-color);">--</strong>
+
+        <div class="input-group" style="margin-bottom: 8px;">
+          <label>Adapter Angle (θ) <strong id="twAngleVal" style="color: var(--accent-color); font-family: var(--font-mono);">0°</strong></label>
+          <input type="range" id="twAngle" class="tw-angle-slider" min="0" max="180" step="5" value="0" data-hint="0° = straight inline, 90° = perpendicular (no correction), 180° = folded back over handle.">
+          <div class="tw-angle-presets" id="twAnglePresets">
+            <button type="button" class="tw-angle-chip active" data-deg="0">0°</button>
+            <button type="button" class="tw-angle-chip" data-deg="30">30°</button>
+            <button type="button" class="tw-angle-chip" data-deg="45">45°</button>
+            <button type="button" class="tw-angle-chip" data-deg="60">60°</button>
+            <button type="button" class="tw-angle-chip" data-deg="90">90°</button>
+            <button type="button" class="tw-angle-chip" data-deg="180">180°</button>
+          </div>
+        </div>
+
+        <!-- LIVE ROTATING WRENCH & CROWFOOT HUD -->
+        <div class="hud-blueprint-panel" style="margin-top: 6px; margin-bottom: 10px; padding: 8px;">
+          <div class="hud-bp-header" style="margin-bottom: 4px; padding-bottom: 4px;">
+            <span class="hud-bp-title">LEVER ARM HUD</span>
+            <span id="twStatusBadge" class="hud-spec-badge">INLINE (0°)</span>
+          </div>
+          <svg id="twDiagramSvg" class="hud-bp-svg" viewBox="0 0 260 124" role="img" aria-label="Torque wrench angled adapter diagram"></svg>
+        </div>
+
+        <div class="tw-readout-card">
+          <span style="font-size: 0.72rem; font-family: var(--font-mono); letter-spacing: 0.8px; color: var(--text-muted); text-transform: uppercase;">Set Wrench Dial To</span>
+          <strong id="twResult" style="font-size: 1.55rem; font-family: var(--font-mono); color: var(--success-text); display: block; line-height: 1.2; margin: 2px 0;">--</strong>
+          <span id="twLeffOut" style="font-size: 0.72rem; font-family: var(--font-mono); color: var(--primary-color);">Enter T, L, and E</span>
         </div>
       </div>
 
