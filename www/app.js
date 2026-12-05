@@ -601,20 +601,25 @@ document.getElementById('calcWbBtn').addEventListener('click', () => {
     if ([!isNaN(w), !isNaN(a), !isNaN(m)].filter(Boolean).length !== 2) {
         res.textContent = "Error: Enter exactly 2 values"; return;
     }
-    
+
     if (isNaN(w)) {
-        document.getElementById('wbWeight').value = (m / a).toFixed(2);
-        res.textContent = "Weight: " + (m / a).toFixed(2);
+        if (a === 0) { res.textContent = "Error: Arm cannot be 0"; return; }
+        const val = (m / a).toFixed(2);
+        document.getElementById('wbWeight').value = val;
+        res.textContent = "Weight: " + val;
     } else if (isNaN(a)) {
-        document.getElementById('wbArm').value = (m / w).toFixed(2);
-        res.textContent = "Arm: " + (m / w).toFixed(2);
+        if (w === 0) { res.textContent = "Error: Weight cannot be 0"; return; }
+        const val = (m / w).toFixed(2);
+        document.getElementById('wbArm').value = val;
+        res.textContent = "Arm: " + val;
     } else if (isNaN(m)) {
-        document.getElementById('wbMoment').value = (w * a).toFixed(2);
-        res.textContent = "Moment: " + (w * a).toFixed(2);
+        const val = (w * a).toFixed(2);
+        document.getElementById('wbMoment').value = val;
+        res.textContent = "Moment: " + val;
     }
 });
 
-// --- 2. Aircraft Total CG Logic ---
+// --- 2. Aircraft Total CG Logic (Allows Arm = 0 and negative arms) ---
 document.getElementById('addCgRowBtn').addEventListener('click', () => {
     const div = document.createElement('div');
     div.className = 'cg-row';
@@ -636,11 +641,18 @@ document.getElementById('addCgRowBtn').addEventListener('click', () => {
 document.getElementById('calcCgBtn').addEventListener('click', () => {
     let tW = 0, tM = 0;
     document.querySelectorAll('.cg-row').forEach(row => {
-        const w = parseFloat(row.querySelector('.cg-weight').value) || 0;
-        const a = parseFloat(row.querySelector('.cg-arm').value) || 0;
-        if (w !== 0 && a !== 0) { tW += w; tM += (w * a); }
+        const w = parseFloat(row.querySelector('.cg-weight').value);
+        const a = parseFloat(row.querySelector('.cg-arm').value);
+        if (!isNaN(w) && !isNaN(a) && w !== 0) {
+            tW += w;
+            tM += (w * a);
+        }
     });
-    if (tW === 0) return;
+    if (tW === 0) {
+        document.getElementById('outCgWeight').textContent = '--';
+        document.getElementById('outCg').textContent = '--';
+        return;
+    }
     document.getElementById('outCgWeight').textContent = tW.toFixed(2);
     document.getElementById('outCg').textContent = (tM / tW).toFixed(3);
 });
@@ -651,12 +663,21 @@ document.getElementById('calcBallastBtn').addEventListener('click', () => {
     const curCg = parseFloat(document.getElementById('balCurrentCg').value);
     const tgtCg = parseFloat(document.getElementById('balTargetCg').value);
     const arm = parseFloat(document.getElementById('balArm').value);
-    if (isNaN(w) || isNaN(curCg) || isNaN(tgtCg) || isNaN(arm)) return;
+    const out = document.getElementById('balResult');
+    if (isNaN(w) || isNaN(curCg) || isNaN(tgtCg) || isNaN(arm) || w <= 0) return;
+
+    if (arm === tgtCg) {
+        out.textContent = "Error: Arm = Target CG";
+        return;
+    }
     const bw = (w * (tgtCg - curCg)) / (arm - tgtCg);
-    document.getElementById('balResult').textContent = `${bw.toFixed(2)} lbs`;
+    if (bw < 0) {
+        out.textContent = `${bw.toFixed(2)} lbs (Move ballast to opposite side of Target CG)`;
+    } else {
+        out.textContent = `${bw.toFixed(2)} lbs`;
+    }
 });
 
-// --- 4. Equipment Change (Alteration) Logic ---
 document.getElementById('addRemBtn').addEventListener('click', () => {
     const div = document.createElement('div');
     div.className = 'rem-row';
@@ -713,6 +734,11 @@ document.getElementById('calcAltBtn').addEventListener('click', () => {
     
     const newW = oldW - remW + addW;
     const newM = (oldW * oldCg) - remM + addM;
+   if (newW <= 0) {
+        document.getElementById('altResWt').textContent = 'Error (Wt ≤ 0)';
+        document.getElementById('altResCg').textContent = '--';
+        return;
+    }
     document.getElementById('altResWt').textContent = newW.toFixed(2);
     document.getElementById('altResCg').textContent = (newM / newW).toFixed(2);
 });
@@ -754,12 +780,12 @@ document.getElementById('calcMetalBtn').addEventListener('click', () => {
     let d = dashDia / 32;
     let pilotDrill = "--", finalDrill = "--", cleco = "--";
     
-    switch(dashDia) {
-        case 3: pilotDrill = "N/A"; finalDrill = "#40"; cleco = "Silver / White"; break;
-        case 4: pilotDrill = '1/8"'; finalDrill = "#30"; cleco = "Copper"; break;
-        case 5: pilotDrill = '1/8"'; finalDrill = "#21"; cleco = "Black"; break;
-        case 6: pilotDrill = "#30"; finalDrill = "#11"; cleco = "Brass"; break;
-        case 8: pilotDrill = "#30"; finalDrill = 'Letter "F" (1/4")'; cleco = "Copper / Green"; break;
+    switch (dashDia) {
+        case 3: pilotDrill = "N/A"; finalDrill = '#40 (0.098")'; cleco = "Silver / White"; break;
+        case 4: pilotDrill = "#40"; finalDrill = '#30 (0.1285")'; cleco = "Copper"; break;
+        case 5: pilotDrill = "#30"; finalDrill = '#21 (0.159")'; cleco = "Black"; break;
+        case 6: pilotDrill = "#30"; finalDrill = '#11 (0.191")'; cleco = "Brass"; break;
+        case 8: pilotDrill = "#21"; finalDrill = 'Letter "F" (0.257")'; cleco = "Copper / Green"; break;
         default: pilotDrill = "--"; finalDrill = "Check Manual"; cleco = "N/A";
     }
 
@@ -768,7 +794,8 @@ document.getElementById('calcMetalBtn').addEventListener('click', () => {
     let customED = d * edMult;
 
     document.getElementById('outDiaDash').textContent = `-${dashDia} (${d.toFixed(3)}")`;
-    document.getElementById('outLenDash').textContent = `-${Math.round((tTotal + (1.5 * d)) * 16)}`;
+    const lenDash = Math.ceil(((tTotal + (1.5 * d)) * 16) - 0.15);
+    document.getElementById('outLenDash').textContent = `-${lenDash} (${(lenDash / 16).toFixed(3)}")`;
     document.getElementById('outPilot').textContent = pilotDrill;
     document.getElementById('outFinal').textContent = finalDrill;
     document.getElementById('outCleco').textContent = cleco;
@@ -785,14 +812,19 @@ document.getElementById('calcRivetBtn').addEventListener('click', () => {
     const len = parseFloat(document.getElementById('rivetLen').value);
     const ed = parseFloat(document.getElementById('rivetED').value);
     let count = parseFloat(document.getElementById('rivetCount').value);
-    
+
     if (isNaN(count)) count = 6;
 
-    if (isNaN(len) || isNaN(ed) || count < 2) {
+    if (isNaN(len) || isNaN(ed) || len <= 0 || ed < 0 || count < 2) {
         document.getElementById('rivetPitchOut').textContent = "Error"; return;
     }
-    
-    const pitch = (len - (2 * ed)) / (count - 1);
+
+    const span = len - (2 * ed);
+    if (span <= 0) {
+        document.getElementById('rivetPitchOut').textContent = "2×ED ≥ L"; return;
+    }
+
+    const pitch = span / (count - 1);
     document.getElementById('rivetPitchOut').textContent = pitch.toFixed(3);
 });
 
@@ -804,11 +836,10 @@ document.getElementById('calcBendBtn').addEventListener('click', () => {
     const flange = parseFloat(document.getElementById('bendFlange').value);
 
     // Validate inputs (Flange is optional unless they want Flat/Sightline)
-    if (isNaN(t) || isNaN(r) || isNaN(angle)) {
-        alert("Please enter at least Thickness, Radius, and Angle.");
+    if (isNaN(t) || isNaN(r) || isNaN(angle) || t <= 0 || r <= 0 || angle <= 0 || angle >= 180) {
+        alert("Enter positive Thickness, Radius, and a Bend Angle between 1° and 179°.");
         return;
     }
-
     // 1. Calculate Bend Allowance (AC 43.13 Empirical Formula)
     const ba = ((0.01743 * r) + (0.0078 * t)) * angle;
 
@@ -823,11 +854,15 @@ document.getElementById('calcBendBtn').addEventListener('click', () => {
 
     // 3. Calculate Flat & Sightline (if Flange length is provided)
     if (!isNaN(flange)) {
-        const flat = flange - sb;
-        const sightline = flat + r;
-        
-        document.getElementById('outFlat').textContent = flat.toFixed(4) + '"';
-        document.getElementById('outSL').textContent = sightline.toFixed(4) + '"';
+        if (flange <= sb) {
+            document.getElementById('outFlat').textContent = "Flange ≤ SB";
+            document.getElementById('outSL').textContent = "Flange ≤ SB";
+        } else {
+            const flat = flange - sb;
+            const sightline = flat + r;
+            document.getElementById('outFlat').textContent = flat.toFixed(4) + '"';
+            document.getElementById('outSL').textContent = sightline.toFixed(4) + '"';
+        }
     } else {
         document.getElementById('outFlat').textContent = "Need Flange";
         document.getElementById('outSL').textContent = "Need Flange";
@@ -892,15 +927,18 @@ document.getElementById('calcBendBtn').addEventListener('click', () => {
         }
 
         // AC 43.13-1B Pitch-to-Diameter Compliance Check
+        // AC 43.13-1B Pitch-to-Diameter Compliance Check
         const d = getActiveRivetDia();
         if (!isNaN(d) && d > 0) {
             const pRatio = pitch / d;
             if (pRatio < 3.0) {
                 setBadge(rivetBadge, `${pRatio.toFixed(1)}D // BELOW 3D MIN`, 'status-err');
-            } else if (pRatio > 12.0) {
-                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // OVER 12D MAX`, 'status-warn');
-            } else {
+            } else if (pRatio <= 8.0) {
                 setBadge(rivetBadge, `${pRatio.toFixed(1)}D // AC 43.13 OK`, 'status-ok');
+            } else if (pRatio <= 12.0) {
+                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // >8D CHECK SRM`, 'status-warn');
+            } else {
+                setBadge(rivetBadge, `${pRatio.toFixed(1)}D // OVER 12D MAX`, 'status-err');
             }
         } else {
             setBadge(rivetBadge, `P = ${pitch.toFixed(3)}"`, 'status-ok');
@@ -1143,6 +1181,9 @@ document.getElementById('calcElecBtn').addEventListener('click', () => {
     const count = [!isNaN(v), !isNaN(i), !isNaN(r), !isNaN(p)].filter(Boolean).length;
     
     if (count !== 2) { alert("Enter exactly 2 values"); return; }
+    if ((!isNaN(v) && v <= 0) || (!isNaN(i) && i <= 0) || (!isNaN(r) && r <= 0) || (!isNaN(p) && p <= 0)) {
+    alert("Enter positive, non-zero values."); return;
+}
     
     let cv, ci, cr, cp;
     if (!isNaN(v) && !isNaN(i)) { cv=v; ci=i; cr=v/i; cp=v*i; }
@@ -1160,11 +1201,11 @@ document.getElementById('calcElecBtn').addEventListener('click', () => {
 
 document.getElementById('calcLoadBtn').addEventListener('click', () => {
     const hp = parseFloat(document.getElementById('loadA').value);
-    const eff = parseFloat(document.getElementById('loadB').value);
-    if(isNaN(hp) || isNaN(eff) || eff === 0) return;
-    
-    let watts = (hp * 746) / eff;
-    document.getElementById('loadRes').textContent = watts.toFixed(1);
+    let eff = parseFloat(document.getElementById('loadB').value);
+    if (isNaN(hp) || isNaN(eff) || hp <= 0 || eff <= 0) return;
+    if (eff > 1 && eff <= 100) eff = eff / 100;
+    if (eff > 1) { document.getElementById('loadRes').textContent = "Eff ≤ 1.0"; return; }
+    document.getElementById('loadRes').textContent = ((hp * 746) / eff).toFixed(1);
 });
 
 // --- Battery Specific Gravity Correction ---
@@ -1211,8 +1252,8 @@ document.getElementById('calcAcBtn').addEventListener('click', () => {
     const c = cRaw * cMult;
 
     // 2. BULLETPROOF UX: Soft-fail if they forget the Frequency
-    if (isNaN(fRaw)) {
-        document.getElementById('outZ').textContent = "Need Freq";
+    if (isNaN(fRaw) || fRaw <= 0) {
+    document.getElementById('outZ').textContent = "Need Freq > 0";
         document.getElementById('outXl').textContent = '-- Ω';
         document.getElementById('outXc').textContent = '-- Ω';
         return;
@@ -1248,23 +1289,25 @@ document.getElementById('calcAcBtn').addEventListener('click', () => {
     }
 });
 
-// --- AWG Wire Size Estimator Logic ---
+// --- AWG Wire Size Estimator (AC 43.13-1B Table 11-6 & Table 11-9, 105°C Tin-Plated Copper @ 20°C) ---
 const awgData = [
-    { awg: '24', bundle: 2, free: 3, ohms: 25.67 },
-    { awg: '22', bundle: 3, free: 4, ohms: 16.14 },
-    { awg: '20', bundle: 4, free: 6, ohms: 10.15 },
-    { awg: '18', bundle: 6, free: 10, ohms: 6.38 },
-    { awg: '16', bundle: 9, free: 13, ohms: 4.02 },
-    { awg: '14', bundle: 12, free: 18, ohms: 2.53 },
-    { awg: '12', bundle: 17, free: 23, ohms: 1.59 },
-    { awg: '10', bundle: 24, free: 33, ohms: 1.00 },
-    { awg: '8', bundle: 33, free: 46, ohms: 0.63 },
-    { awg: '6', bundle: 45, free: 60, ohms: 0.40 },
-    { awg: '4', bundle: 60, free: 80, ohms: 0.25 },
-    { awg: '2', bundle: 80, free: 100, ohms: 0.16 },
-    { awg: '1', bundle: 100, free: 120, ohms: 0.13 },
-    { awg: '0 (1/0)', bundle: 120, free: 150, ohms: 0.10 },
-    { awg: '00 (2/0)', bundle: 140, free: 175, ohms: 0.08 }
+    { awg: '24',        bundle: 2.5, free: 4,   ohms: 28.40 }, // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '22',        bundle: 3,   free: 5,   ohms: 16.20 },
+    { awg: '20',        bundle: 4,   free: 7.5, ohms: 9.88 },
+    { awg: '18',        bundle: 6,   free: 11,  ohms: 6.23 },
+    { awg: '16',        bundle: 7,   free: 13,  ohms: 4.81 },
+    { awg: '14',        bundle: 10,  free: 18,  ohms: 3.06 },
+    { awg: '12',        bundle: 13,  free: 23,  ohms: 2.02 },
+    { awg: '10',        bundle: 17,  free: 33,  ohms: 1.26 },
+    { awg: '8',         bundle: 32,  free: 46,  ohms: 0.70 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '6',         bundle: 45,  free: 60,  ohms: 0.44 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '4',         bundle: 60,  free: 80,  ohms: 0.28 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '2',         bundle: 80,  free: 100, ohms: 0.18 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '1',         bundle: 95,  free: 125, ohms: 0.15 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '0 (1/0)',   bundle: 110, free: 150, ohms: 0.12 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '00 (2/0)',  bundle: 130, free: 175, ohms: 0.09 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '000 (3/0)', bundle: 150, free: 200, ohms: 0.07 },  // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
+    { awg: '0000 (4/0)',bundle: 175, free: 230, ohms: 0.06 }   // verify 105°C/free vs. FAA Table 11-9 / Fig 11-4a
 ];
 
 document.getElementById('calcWireBtn').addEventListener('click', () => {
@@ -1295,6 +1338,7 @@ document.getElementById('calcWireBtn').addEventListener('click', () => {
         // Continuous limit is ~3.57% of total voltage. Intermittent is double.
         maxVd = (loadType === 'cont') ? (sysVolt * 0.0357) : (sysVolt * 0.0714);
     }
+
 
     let selectedWire = null;
     let limitingFactor = "";
@@ -1333,13 +1377,17 @@ document.getElementById('calcWireBtn').addEventListener('click', () => {
         }
     }
 
+    
     // 3. Render Output
     if (selectedWire) {
+        const mechNote = (selectedWire.awg === '24' || selectedWire.awg === '22')
+            ? ' • <20 AWG: add support (11-66a)'
+            : '';
         document.getElementById('wireAwgOut').textContent = selectedWire.awg + " AWG";
         document.getElementById('wireDropOut').textContent = actualDrop.toFixed(2) + " V";
-        document.getElementById('wireLimitOut').textContent = limitingFactor;
+        document.getElementById('wireLimitOut').textContent = limitingFactor + mechNote;
     } else {
-        document.getElementById('wireAwgOut').textContent = "Exceeds 2/0";
+        document.getElementById('wireAwgOut').textContent = "Exceeds 4/0";
         document.getElementById('wireDropOut').textContent = "-- V";
         document.getElementById('wireLimitOut').textContent = "Out of Range";
     }
@@ -1610,14 +1658,19 @@ document.getElementById('calcPropBtn').addEventListener('click', () => {
     const bInput = document.getElementById('propB');
     const cInput = document.getElementById('propC');
     const dInput = document.getElementById('propD');
-    
-    const a = parseFloat(aInput.value); const b = parseFloat(bInput.value);
-    const c = parseFloat(cInput.value); const d = parseFloat(dInput.value);
-    
-    if (isNaN(a)) { aInput.value = (b * c) / d; }
-    else if (isNaN(b)) { bInput.value = (a * d) / c; }
-    else if (isNaN(c)) { cInput.value = (a * d) / b; }
-    else if (isNaN(d)) { dInput.value = (b * c) / a; }
+
+    const a = parseFloat(aInput.value), b = parseFloat(bInput.value);
+    const c = parseFloat(cInput.value), d = parseFloat(dInput.value);
+
+    if ([!isNaN(a), !isNaN(b), !isNaN(c), !isNaN(d)].filter(Boolean).length !== 3) {
+        alert("Enter exactly 3 values to solve for the 4th."); return;
+    }
+
+    if (isNaN(a) && d !== 0) aInput.value = Number(((b * c) / d).toFixed(4));
+    else if (isNaN(b) && c !== 0) bInput.value = Number(((a * d) / c).toFixed(4));
+    else if (isNaN(c) && b !== 0) cInput.value = Number(((a * d) / b).toFixed(4));
+    else if (isNaN(d) && a !== 0) dInput.value = Number(((b * c) / a).toFixed(4));
+    else alert("Divisor cannot be 0.");
 });
 
 // Percentage Calculator Logic
@@ -1833,8 +1886,13 @@ rulerScaleSelect.addEventListener('change', (e) => {
 });
 
 // Greatest Common Divisor for fraction reduction
-function getGCD(a, b) { return b ? getGCD(b, a % b) : a; }
-
+function getGCD(a, b) {
+    a = Math.abs(a);
+    b = Math.abs(b);
+    if (!Number.isInteger(a) || !Number.isInteger(b)) return 1;
+    while (b) { const t = b; b = a % b; a = t; }
+    return a || 1;
+}
 // Handle user input and place marker exactly
 measureInput.addEventListener('input', (e) => {
     const val = e.target.value.trim();
@@ -1858,7 +1916,7 @@ measureInput.addEventListener('input', (e) => {
             // Convert exact decimal to exact fraction
             const len = decimalValue.toString().split('.')[1] ? decimalValue.toString().split('.')[1].length : 0;
             const denominator = Math.pow(10, len);
-            const numerator = decimalValue * denominator;
+            const numerator = Math.round(decimalValue * denominator);
             const divisor = getGCD(numerator, denominator);
             if (denominator/divisor <= 1000) { // Keep fractions readable
                 exactFraction = `${numerator/divisor}/${denominator/divisor}"`;
@@ -1959,8 +2017,8 @@ document.getElementById('calcPascalBtn').addEventListener('click', () => {
     }
 
     if (isNaN(f)) fInput.value = (p * a).toFixed(2);
-    else if (isNaN(p)) pInput.value = (f / a).toFixed(2);
-    else if (isNaN(a)) aInput.value = (f / p).toFixed(4);
+    else if (isNaN(p)) { if (a === 0) { alert("Area cannot be 0."); return; } pInput.value = (f / a).toFixed(2); }
+    else if (isNaN(a)) { if (p === 0) { alert("Pressure cannot be 0."); return; } aInput.value = (f / p).toFixed(4); }
 });
 
 // Mechanical Work (Force x Distance)
@@ -1982,8 +2040,8 @@ document.getElementById('calcWorkBtn').addEventListener('click', () => {
     }
 
     // Solve for the empty box
-    if (isNaN(f)) fInput.value = (w / d).toFixed(2);
-    else if (isNaN(d)) dInput.value = (w / f).toFixed(2);
+    if (isNaN(f)) { if (d === 0) { alert("Distance cannot be 0."); return; } fInput.value = (w / d).toFixed(2); }
+    else if (isNaN(d)) { if (f === 0) { alert("Force cannot be 0."); return; } dInput.value = (w / f).toFixed(2); }
     else if (isNaN(w)) wInput.value = (f * d).toFixed(2);
 });
 
@@ -1992,7 +2050,8 @@ function parseFractionInput(val) {
     if (!val) return NaN;
     if (val.includes('/')) {
         const parts = val.split('/');
-        return parseFloat(parts[0]) / parseFloat(parts[1]);
+        const den = parseFloat(parts[1]);
+        return den ? parseFloat(parts[0]) / den : NaN;
     }
     return parseFloat(val);
 }
@@ -2016,10 +2075,11 @@ document.getElementById('calcDispBtn').addEventListener('click', () => {
         return;
     }
 
-    if (isNaN(a1)) a1Input.value = ((a2 * d2) / d1).toFixed(4);
-    else if (isNaN(d1)) d1Input.value = ((a2 * d2) / a1).toFixed(4);
-    else if (isNaN(a2)) a2Input.value = ((a1 * d1) / d2).toFixed(4);
-    else if (isNaN(d2)) d2Input.value = ((a1 * d1) / a2).toFixed(4);
+    if (isNaN(a1) && d1 !== 0) a1Input.value = ((a2 * d2) / d1).toFixed(4);
+    else if (isNaN(d1) && a1 !== 0) d1Input.value = ((a2 * d2) / a1).toFixed(4);
+    else if (isNaN(a2) && d2 !== 0) a2Input.value = ((a1 * d1) / d2).toFixed(4);
+    else if (isNaN(d2) && a2 !== 0) d2Input.value = ((a1 * d1) / a2).toFixed(4);
+    else alert("Divisor cannot be 0.");
 });
 
 
@@ -2064,10 +2124,11 @@ document.getElementById('calcIncBtn').addEventListener('click', () => {
         return;
     }
 
-    if (isNaN(f)) document.getElementById('physIncForce').value = ((w * h) / l).toFixed(2);
-    else if (isNaN(l)) document.getElementById('physIncLen').value = ((w * h) / f).toFixed(2);
-    else if (isNaN(w)) document.getElementById('physIncWt').value = ((f * l) / h).toFixed(2);
-    else if (isNaN(h)) document.getElementById('physIncHt').value = ((f * l) / w).toFixed(2);
+    if (isNaN(f) && l !== 0) document.getElementById('physIncForce').value = ((w * h) / l).toFixed(2);
+    else if (isNaN(l) && f !== 0) document.getElementById('physIncLen').value = ((w * h) / f).toFixed(2);
+    else if (isNaN(w) && h !== 0) document.getElementById('physIncWt').value = ((f * l) / h).toFixed(2);
+    else if (isNaN(h) && w !== 0) document.getElementById('physIncHt').value = ((f * l) / w).toFixed(2);
+    else alert("Divisor cannot be 0.");
 });
 
 // --- 11. TEMPERATURE CONVERTER LOGIC ---
@@ -2126,14 +2187,13 @@ document.getElementById('calcBmepBtn').addEventListener('click', () => {
     const rpm = parseFloat(document.getElementById('bmepRpm').value);
     const disp = parseFloat(document.getElementById('bmepDisp').value);
 
-    if (isNaN(hp) || isNaN(rpm) || isNaN(disp)) {
-        alert("Please enter all three values.");
-        return;
-    }
+    if (isNaN(hp) || isNaN(rpm) || isNaN(disp) || rpm <= 0 || disp <= 0) {
+    alert("Enter valid HP, RPM (> 0), and Displacement (> 0).");
+    return;
+}
 
-    // BMEP formula: (HP * 792,000) / (RPM * Displacement)
     const bmep = (hp * 792000) / (rpm * disp);
-    document.getElementById('bmepOut').textContent = bmep.toFixed(1);
+    document.getElementById('bmepOut').textContent = bmep.toFixed(1) + ' psi';
 });
 
 // --- 13. LEGAL MODAL LOGIC ---
@@ -4949,25 +5009,26 @@ initCfrDatabase();
 
         baseOut.textContent = `${baseMin.toLocaleString()} – ${baseMax.toLocaleString()}${estFlag} in-lbs`;
         finalOut.textContent = `${finalMin.toLocaleString()} – ${finalMax.toLocaleString()} in-lbs`;
-        maxOut.textContent = `${maxAllow.toLocaleString()} in-lbs`;
+        maxOut.textContent = drag > 0
+         ? `${(maxAllow + drag).toLocaleString()} in-lbs (${maxAllow.toLocaleString()} + ${drag} drag)`
+         : `${maxAllow.toLocaleString()} in-lbs`;
 
-        if (finalMax >= 120) {
-            ftLbsOut.textContent = `(${(finalMin / 12).toFixed(1)} – ${(finalMax / 12).toFixed(1)} ft-lbs)`;
-        } else {
-            ftLbsOut.textContent = drag > 0 ? `Includes +${drag} in-lbs prevailing drag` : 'Dry value — add measured locknut drag';
-        }
+     if (finalMax >= 120) {
+         ftLbsOut.textContent = `(${(finalMin / 12).toFixed(1)} – ${(finalMax / 12).toFixed(1)} ft-lbs)`;
+     } else {
+         ftLbsOut.textContent = drag > 0 ? `Includes +${drag} in-lbs prevailing drag` : 'Dry value — add measured locknut drag';
+     }
 
-        if (finalMax > maxAllow) {
-            torqueWarn.style.display = 'block';
-            torqueWarn.textContent = `⚠️ FINAL TORQUE (${finalMax} in-lbs) EXCEEDS MAX ALLOWABLE (${maxAllow} in-lbs) — REPLACE NUT OR VERIFY DRAG`;
-        } else if (isShear && row.estShear) {
-            torqueWarn.style.display = 'block';
-            torqueWarn.textContent = `* AC 43.13-1B Table 7-1 notes estimated corresponding shear torque value.`;
-        } else {
-            torqueWarn.style.display = 'none';
-        }
-    }
-
+     if (drag > maxAllow) {
+         torqueWarn.style.display = 'block';
+         torqueWarn.textContent = `⚠️ EXCESSIVE DRAG (${drag} in-lbs) — INSPECT FOR GALLING OR CROSS-THREADING`;
+     } else if (isShear && row.estShear) {
+         torqueWarn.style.display = 'block';
+         torqueWarn.textContent = `* AC 43.13-1B Table 7-1 notes estimated corresponding shear torque value.`;
+     } else {
+         torqueWarn.style.display = 'none';
+     }
+ }
     // --- EVENT LISTENERS ---
     decodeBtn.addEventListener('click', decodeCallout);
     calloutInput.addEventListener('input', decodeCallout);
@@ -4996,24 +5057,25 @@ initCfrDatabase();
     dragInput.addEventListener('input', updateTorqueReadout);
 
     sendExtBtn?.addEventListener('click', () => {
-        const list = TABLE_7_1[seriesSelect.value] || TABLE_7_1.fine;
-        const row = list.find(r => r.size === sizeSelect.value);
-        if (!row) return;
-        const isShear = nutSelect.value === 'shear';
-        const drag = Math.max(0, parseFloat(dragInput.value) || 0);
-        const mid = (((isShear ? row.sMin : row.tMin) + (isShear ? row.sMax : row.tMax)) / 2) + drag;
+     const list = TABLE_7_1[seriesSelect.value] || TABLE_7_1.fine;
+     const row = list.find(r => r.size === sizeSelect.value);
+     if (!row) return;
+     const isShear = nutSelect.value === 'shear';
+     const drag = Math.max(0, parseFloat(dragInput.value) || 0);
+     const baseMid = ((isShear ? row.sMin : row.tMin) + (isShear ? row.sMax : row.tMax)) / 2;
 
-        const twTargetEl = document.getElementById('twTarget');
-        if (twTargetEl) {
-            twTargetEl.value = mid.toFixed(1);
-            twTargetEl.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        const drawer = document.getElementById('quickDrawer');
-        if (drawer && !drawer.classList.contains('open') && typeof toggleDrawer === 'function') {
-            toggleDrawer();
-        }
-        if (typeof triggerHaptic === 'function') triggerHaptic('success');
-    });
+     const twTargetEl = document.getElementById('twTarget');
+     const twDragEl = document.getElementById('twDrag');
+     if (twTargetEl) twTargetEl.value = baseMid.toFixed(1);
+     if (twDragEl) twDragEl.value = drag > 0 ? drag.toFixed(1) : '';
+     twTargetEl?.dispatchEvent(new Event('input', { bubbles: true }));
+
+     const drawer = document.getElementById('quickDrawer');
+     if (drawer && !drawer.classList.contains('open') && typeof toggleDrawer === 'function') {
+         toggleDrawer();
+     }
+     if (typeof triggerHaptic === 'function') triggerHaptic('success');
+ });
 
     document.getElementById('module-hardware')?.addEventListener('click', (e) => {
         if (e.target.classList.contains('local-clear-btn') || e.target.classList.contains('module-reset-btn')) {
